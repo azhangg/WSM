@@ -1,0 +1,23 @@
+[package]
+name = "wsm"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wsm"
+path = "src/main.rs"
+
+[dependencies]
+wsm-core = { path = "../wsm-core" }
+windows-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+wgpu = "24.0"
+winit = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+fontdue = "0.9"
+rfd = "0.15"
+arboard = "3"
+png = "0.17"

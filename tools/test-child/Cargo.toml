@@ -1,0 +1,11 @@
+[package]
+name = "wsm-test-child"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wsm-test-child"
+path = "src/main.rs"
+
+[dependencies]
+windows-sys = { workspace = true }

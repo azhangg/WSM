@@ -1,0 +1,9 @@
+# The machine's regular Visual Studio install does not include the MSVC C++ toolset,
+# but a complete MSVC linker + Windows SDK import libraries ship inside the
+# ScopeCppSDK that comes with Visual Studio. Point rustc's MSVC linker at it.
+[target.x86_64-pc-windows-msvc]
+linker = "D:\\Program Files\\Microsoft Visual Studio\\18\\Community\\SDK\\ScopeCppSDK\\vc15\\VC\\bin\\link.exe"
+
+[env]
+LIB = "D:\\Program Files\\Microsoft Visual Studio\\18\\Community\\SDK\\ScopeCppSDK\\vc15\\VC\\lib;D:\\Program Files\\Microsoft Visual Studio\\18\\Community\\SDK\\ScopeCppSDK\\vc15\\SDK\\lib"
+INCLUDE = "D:\\Program Files\\Microsoft Visual Studio\\18\\Community\\SDK\\ScopeCppSDK\\vc15\\VC\\include;D:\\Program Files\\Microsoft Visual Studio\\18\\Community\\SDK\\ScopeCppSDK\\vc15\\SDK\\include"
