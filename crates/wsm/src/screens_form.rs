@@ -13,13 +13,13 @@ use crate::view::*;
 // small helpers
 // ---------------------------------------------------------------------------
 fn label_of(ui: &mut Ui<'_>, x: f32, y: f32, label: &str) {
-    ui.text(x, y, FontKind::Body, 11.5, alpha(TEXT_DIM, 0.95), label);
+    ui.text(x, y, FontKind::Body, 12.5, alpha(TEXT_DIM, 0.95), label);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn field(ui: &mut Ui<'_>, id: &str, label: &str, value: &mut String, x: f32, y: f32, w: f32, placeholder: &'static str, mono: bool) -> bool {
     label_of(ui, x, y, label);
-    ui.text_input(id, value, Rect::new(x, y + 19.0, w, 34.0), InputOpts { placeholder, mono, ..Default::default() })
+    ui.text_input(id, value, Rect::new(x, y + 18.0, w, 36.0), InputOpts { placeholder, mono, ..Default::default() })
 }
 
 fn draw_panel_frame(ui: &mut Ui<'_>, panel: Rect, accent: C) -> bool {
@@ -49,7 +49,7 @@ fn error_banner(ui: &mut Ui<'_>, r: Rect, msg: &str) {
     ui.rect(r, alpha(RED, 0.12), 6.0);
     ui.rect_border(r, [0.0; 4], alpha(RED, 0.6), 1.0, 6.0);
     ui.rect(Rect::new(r.x, r.y + 4.0, 3.0, r.h - 8.0), RED, 1.5);
-    ui.text_wrap(r.x + 14.0, r.y + 6.0, FontKind::Body, 12.5, rgb(255, 170, 184), msg, r.w - 26.0, 2);
+    ui.text_wrap(r.x + 14.0, r.y + 5.0, FontKind::Body, 13.5, rgb(255, 170, 184), msg, r.w - 26.0, 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -99,7 +99,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
     let reset_r = Rect::new(save_r.x - 8.0 - 96.0, y + 2.0, 96.0, 38.0);
     // dirty indicator
     let (dtxt, dcol) = if v.cfg_dirty { ("● 有未保存的修改 · 保存后需重启服务生效", AMBER) } else { ("已与服务端配置同步 · 修改在重启服务后生效", TEXT_FAINT) };
-    ui.text(x + 170.0, y + 13.0, FontKind::Body, 12.0, alpha(dcol, 0.95), dtxt);
+    ui.text(x + 170.0, y + 12.0, FontKind::Body, 13.0, alpha(dcol, 0.95), dtxt);
 
     if ui.button("cfg:reset", reset_r, "重置", "RESET", BtnKind::Ghost, !v.cfg_dirty) {
         if let Some(base) = &v.cfg_base {
@@ -127,8 +127,8 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
     y += 50.0;
     if let Some(err) = &v.cfg_error {
         let msg = err.clone();
-        error_banner(ui, Rect::new(x, y, w, 44.0), &msg);
-        y += 54.0;
+        error_banner(ui, Rect::new(x, y, w, 48.0), &msg);
+        y += 58.0;
     }
 
     let base_cfg = v.cfg_base.clone().unwrap_or_default();
@@ -161,7 +161,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
         // priority stepper
         label_of(ui, c0, fy3, "进程优先级");
         let prio_labels = ["NORMAL 正常", "IDLE 空闲", "BELOW 低于正常", "ABOVE 高于正常", "HIGH 高", "REALTIME 实时"];
-        let pr = Rect::new(c0, fy3 + 19.0, col_w, 34.0);
+        let pr = Rect::new(c0, fy3 + 18.0, col_w, 36.0);
         let dir = ui.stepper("cfg:priority", pr, prio_labels[form.priority.min(5) as usize], true);
         if dir != 0 {
             form.priority = (form.priority as i32 + dir).rem_euclid(6) as u32;
@@ -187,7 +187,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
         let mut ex = form.exit_default;
         if ui.segmented(
             "cfg:exit_default",
-            Rect::new(c0, fy + 19.0, 470.0, 34.0),
+            Rect::new(c0, fy + 18.0, 470.0, 36.0),
             &[(ExitAction::Restart, "重启 RESTART"), (ExitAction::Ignore, "忽略 IGNORE"), (ExitAction::Exit, "退出 EXIT")],
             &mut ex,
         ) {
@@ -200,7 +200,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
             ExitAction::Ignore => "进程退出后服务正常停止，不向 SCM 报错",
             ExitAction::Exit => "进程退出后服务以应用退出码停止并向 SCM 报错",
         };
-        ui.text_clip(c0 + 486.0, fy + 29.0, FontKind::Body, 11.5, alpha(TEXT_DIM, 0.9), ex_txt, full_w - 486.0);
+        ui.text_clip(c0 + 486.0, fy + 28.0, FontKind::Body, 13.0, alpha(TEXT_DIM, 0.95), ex_txt, full_w - 486.0);
         let fy2 = fy + 60.0;
         if field(ui, "cfg:throttle", "节流窗口（毫秒）：进程运行不足该时长即退出视为异常退出", &mut form.throttle, c0, fy2, col_w, "1500", true) {
             dirty = true;
@@ -358,9 +358,9 @@ fn modal_panel(ui: &Ui<'_>, w: f32, h: f32) -> Rect {
 
 fn modal_header(ui: &mut Ui<'_>, panel: Rect, accent: C, title: &str, sub: &str) -> bool {
     let closed = draw_panel_frame(ui, panel, accent);
-    ui.text(panel.x + 28.0, panel.y + 18.0, FontKind::BodyBold, 19.0, rgb(240, 248, 255), title);
-    let tw = ui.measure(FontKind::BodyBold, 19.0, title);
-    ui.text(panel.x + 28.0 + tw + 12.0, panel.y + 26.0, FontKind::Head, 11.0, alpha(accent, 0.9), sub);
+    ui.text(panel.x + 28.0, panel.y + 18.0, FontKind::BodyBold, 20.5, rgb(240, 248, 255), title);
+    let tw = ui.measure(FontKind::BodyBold, 20.5, title);
+    ui.text(panel.x + 28.0 + tw + 12.0, panel.y + 26.0, FontKind::Head, 12.0, alpha(accent, 0.9), sub);
     ui.rect(Rect::new(panel.x + 28.0, panel.y + 56.0, panel.w - 56.0, 1.0), alpha(accent, 0.22), 0.0);
     closed
 }
@@ -387,14 +387,14 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
         let active = i == d.step;
         let done = i < d.step;
         let col = if active { CYAN_SOFT } else if done { GREEN } else { TEXT_FAINT };
-        ui.text(sx, panel.y + 72.0, FontKind::Head, 14.0, alpha(col, 0.95), num);
-        ui.text(sx + 26.0, panel.y + 73.0, if active { FontKind::BodyBold } else { FontKind::Body }, 13.0, alpha(col, 0.95), label);
+        ui.text(sx, panel.y + 72.0, FontKind::Head, 15.0, alpha(col, 0.95), num);
+        ui.text(sx + 28.0, panel.y + 71.0, if active { FontKind::BodyBold } else { FontKind::Body }, 14.0, alpha(col, 0.95), label);
         ui.rect(Rect::new(sx, panel.y + 96.0, stp_w - 12.0, 2.0), alpha(col, if active { 0.95 } else { 0.25 }), 1.0);
         if active {
             ui.glow_box(Rect::new(sx, panel.y + 96.0, stp_w - 12.0, 2.0), alpha(CYAN, 0.6), 8.0, 0.5, 1.0);
         }
         if i < 2 {
-            ui.text(sx + stp_w - 16.0, panel.y + 71.0, FontKind::Head, 13.0, alpha(TEXT_FAINT, 0.6), "›");
+            ui.text(sx + stp_w - 16.0, panel.y + 71.0, FontKind::Head, 14.0, alpha(TEXT_FAINT, 0.6), "›");
         }
     }
 
@@ -408,20 +408,20 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
     // error banner
     let mut content_top = top;
     if let Some(err) = d.error.clone() {
-        error_banner(ui, Rect::new(px, top, pw, 42.0), &err);
-        content_top += 52.0;
+        error_banner(ui, Rect::new(px, top, pw, 48.0), &err);
+        content_top += 58.0;
     }
 
     match d.step {
         0 => {
             let mut y = content_top + 2.0;
             label_of(ui, c0, y, "服务名（Windows 服务键名，唯一）");
-            if ui.text_input("ins:name", &mut d.name, Rect::new(c0, y + 19.0, col_w, 34.0), InputOpts { placeholder: "例如 MyAppDaemon", mono: true, ..Default::default() }) {
+            if ui.text_input("ins:name", &mut d.name, Rect::new(c0, y + 18.0, col_w, 36.0), InputOpts { placeholder: "例如 MyAppDaemon", mono: true, ..Default::default() }) {
                 d.sync_name();
                 d.error = None;
             }
             label_of(ui, c1, y, "显示名称");
-            if ui.text_input("ins:display", &mut d.display, Rect::new(c1, y + 19.0, col_w, 34.0), InputOpts { placeholder: "服务的友好名称", ..Default::default() }) {
+            if ui.text_input("ins:display", &mut d.display, Rect::new(c1, y + 18.0, col_w, 36.0), InputOpts { placeholder: "服务的友好名称", ..Default::default() }) {
                 d.display_dirty = true;
             }
             y += 62.0;
@@ -431,10 +431,10 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             y += 62.0;
             label_of(ui, c0, y, "可执行文件（将被 WSM 宿主托管）");
             let exe_w = pw - 108.0;
-            if ui.text_input("ins:exe", &mut d.exe, Rect::new(c0, y + 19.0, exe_w, 34.0), InputOpts { placeholder: "C:\\path\\to\\app.exe", mono: true, ..Default::default() }) {
+            if ui.text_input("ins:exe", &mut d.exe, Rect::new(c0, y + 18.0, exe_w, 36.0), InputOpts { placeholder: "C:\\path\\to\\app.exe", mono: true, ..Default::default() }) {
                 d.error = None;
             }
-            if ui.button("ins:browse", Rect::new(c0 + pw - 100.0, y + 19.0, 100.0, 34.0), "浏览…", "", BtnKind::Ghost, true) {
+            if ui.button("ins:browse", Rect::new(c0 + pw - 100.0, y + 18.0, 100.0, 36.0), "浏览…", "", BtnKind::Ghost, true) {
                 if let Some(p) = rfd::FileDialog::new()
                     .set_title("选择要托管的程序")
                     .add_filter("可执行文件", &["exe", "bat", "cmd", "com"])
@@ -462,21 +462,21 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             label_of(ui, c0, y, "启动类型");
             ui.segmented(
                 "ins:start",
-                Rect::new(c0, y + 19.0, 300.0, 34.0),
+                Rect::new(c0, y + 18.0, 300.0, 36.0),
                 &[(StartKind::Auto, "自动"), (StartKind::Manual, "手动"), (StartKind::Disabled, "禁用")],
                 &mut d.start_kind,
             );
-            let dc = Rect::new(c0 + 318.0, y + 19.0, 150.0, 34.0);
+            let dc = Rect::new(c0 + 310.0, y + 18.0, 140.0, 36.0);
             ui.checkbox("ins:delayed", dc.x + 4.0, dc.cy(), &mut d.delayed, "延迟自动启动");
             label_of(ui, c1, y, "运行账户");
-            ui.segmented("ins:acct", Rect::new(c1, y + 19.0, 300.0, 34.0), &[(false, "LocalSystem"), (true, "自定义账户")], &mut d.account_custom);
+            ui.segmented("ins:acct", Rect::new(c1, y + 18.0, 300.0, 36.0), &[(false, "LocalSystem"), (true, "自定义账户")], &mut d.account_custom);
             y += 62.0;
             if d.account_custom {
                 if field(ui, "ins:user", "用户名（DOMAIN\\user 或 .\\user）", &mut d.account, c0, y, col_w, "例如 .\\svc_user", true) {
                     d.error = None;
                 }
                 label_of(ui, c1, y, "密码");
-                ui.text_input("ins:pwd", &mut d.password, Rect::new(c1, y + 19.0, col_w, 34.0), InputOpts { placeholder: "账户密码", password: true, ..Default::default() });
+                ui.text_input("ins:pwd", &mut d.password, Rect::new(c1, y + 18.0, col_w, 36.0), InputOpts { placeholder: "账户密码", password: true, ..Default::default() });
             }
             let _ = content_bottom;
         }
@@ -485,7 +485,7 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             label_of(ui, c0, y, "默认退出动作");
             ui.segmented(
                 "ins:exit",
-                Rect::new(c0, y + 19.0, pw.min(640.0), 34.0),
+                Rect::new(c0, y + 18.0, pw.min(640.0), 36.0),
                 &[(ExitAction::Restart, "重启 RESTART（推荐）"), (ExitAction::Ignore, "忽略 IGNORE"), (ExitAction::Exit, "退出 EXIT")],
                 &mut d.exit_default,
             );
@@ -498,12 +498,12 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             }
             y += 64.0;
             label_of(ui, c0, y, "STDOUT 日志路径");
-            if ui.text_input("ins:stdout", &mut d.stdout, Rect::new(c0, y + 19.0, pw, 34.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stdout.log", mono: true, ..Default::default() }) {
+            if ui.text_input("ins:stdout", &mut d.stdout, Rect::new(c0, y + 18.0, pw, 36.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stdout.log", mono: true, ..Default::default() }) {
                 d.paths_dirty = true;
             }
             y += 62.0;
             label_of(ui, c0, y, "STDERR 日志路径");
-            if ui.text_input("ins:stderr", &mut d.stderr, Rect::new(c0, y + 19.0, pw, 34.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stderr.log", mono: true, ..Default::default() }) {
+            if ui.text_input("ins:stderr", &mut d.stderr, Rect::new(c0, y + 18.0, pw, 36.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stderr.log", mono: true, ..Default::default() }) {
                 d.paths_dirty = true;
             }
             y += 62.0;
@@ -550,11 +550,11 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             ];
             let mut ry = card.y + 14.0;
             for (k, val) in rows {
-                ui.text(card.x + 18.0, ry + 1.0, FontKind::Body, 12.5, alpha(TEXT_FAINT, 1.0), k);
-                ui.text_clip(card.x + 104.0, ry, FontKind::Mono, 12.0, if k == "服务名" { CYAN_SOFT } else { TEXT }, &val, card.w - 122.0);
-                ry += 28.0;
+                ui.text(card.x + 18.0, ry + 1.0, FontKind::Body, 13.5, alpha(TEXT_FAINT, 1.0), k);
+                ui.text_clip(card.x + 104.0, ry, FontKind::Mono, 12.5, if k == "服务名" { CYAN_SOFT } else { TEXT }, &val, card.w - 122.0);
+                ry += 29.0;
             }
-            ui.text(card.x + 18.0, card.bottom() - 30.0, FontKind::Mono, 10.5, alpha(CYAN, 0.55), ">>> 提交后将注册 Windows 服务并写入宿主配置与执行计划，可随时在界面中修改或卸载");
+            ui.text(card.x + 18.0, card.bottom() - 30.0, FontKind::Mono, 11.0, alpha(CYAN, 0.55), ">>> 提交后将注册 Windows 服务并写入宿主配置与执行计划，可随时在界面中修改或卸载");
             let _ = content_bottom;
         }
     }
@@ -567,7 +567,7 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
         close = true;
     }
     // step dots right side hint
-    ui.text_right(panel.right() - 28.0 - (if d.step == 2 { 200.0 } else { 160.0 }), fy + 16.0, FontKind::Mono, 10.0, alpha(TEXT_FAINT, 0.85), &format!("STEP {}/3", d.step + 1));
+    ui.text_right(panel.right() - 28.0 - (if d.step == 2 { 200.0 } else { 160.0 }) - 14.0, fy + 16.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.9), &format!("STEP {}/3", d.step + 1));
 
     if d.step < 2 {
         if d.step > 0 {
@@ -623,39 +623,39 @@ fn draw_edit(ui: &mut Ui<'_>, v: &mut View, d: &mut EditDraft) -> bool {
     let c1 = px + col_w + gap;
     let mut y = panel.y + 74.0;
     if let Some(err) = d.error.clone() {
-        error_banner(ui, Rect::new(px, y, pw, 42.0), &err);
-        y += 52.0;
+        error_banner(ui, Rect::new(px, y, pw, 48.0), &err);
+        y += 58.0;
     }
     label_of(ui, c0, y, "显示名称");
-    ui.text_input("edit:display", &mut d.display, Rect::new(c0, y + 19.0, col_w, 34.0), InputOpts::default());
+    ui.text_input("edit:display", &mut d.display, Rect::new(c0, y + 18.0, col_w, 36.0), InputOpts::default());
     label_of(ui, c1, y, "服务依赖（多个用逗号分隔）");
-    ui.text_input("edit:deps", &mut d.deps, Rect::new(c1, y + 19.0, col_w, 34.0), InputOpts { mono: true, placeholder: "例如 Tcpip, Dnscache", ..Default::default() });
+    ui.text_input("edit:deps", &mut d.deps, Rect::new(c1, y + 18.0, col_w, 36.0), InputOpts { mono: true, placeholder: "例如 Tcpip, Dnscache", ..Default::default() });
     y += 64.0;
     label_of(ui, c0, y, "描述");
-    ui.text_input("edit:desc", &mut d.description, Rect::new(c0, y + 19.0, pw, 34.0), InputOpts::default());
+    ui.text_input("edit:desc", &mut d.description, Rect::new(c0, y + 18.0, pw, 36.0), InputOpts::default());
     y += 64.0;
     label_of(ui, c0, y, "启动类型");
     ui.segmented(
         "edit:start",
-        Rect::new(c0, y + 19.0, 330.0, 34.0),
+        Rect::new(c0, y + 18.0, 330.0, 36.0),
         &[(StartKind::Auto, "自动"), (StartKind::Manual, "手动"), (StartKind::Disabled, "禁用")],
         &mut d.start_kind,
     );
-    let dc = Rect::new(c0 + 346.0, y + 19.0, 150.0, 34.0);
+    let dc = Rect::new(c0 + 346.0, y + 18.0, 150.0, 36.0);
     ui.checkbox("edit:delayed", dc.x + 2.0, dc.cy(), &mut d.delayed, "延迟自动启动");
     y += 64.0;
     label_of(ui, c0, y, "运行账户");
-    ui.segmented("edit:acct", Rect::new(c0, y + 19.0, 330.0, 34.0), &[(false, "LocalSystem"), (true, "自定义账户")], &mut d.account_custom);
+    ui.segmented("edit:acct", Rect::new(c0, y + 18.0, 330.0, 36.0), &[(false, "LocalSystem"), (true, "自定义账户")], &mut d.account_custom);
     y += 64.0;
     if d.account_custom {
         label_of(ui, c0, y, "用户名（DOMAIN\\user 或 .\\user）");
-        ui.text_input("edit:user", &mut d.account, Rect::new(c0, y + 19.0, col_w, 34.0), InputOpts { mono: true, placeholder: ".\\svc_user", ..Default::default() });
+        ui.text_input("edit:user", &mut d.account, Rect::new(c0, y + 18.0, col_w, 36.0), InputOpts { mono: true, placeholder: ".\\svc_user", ..Default::default() });
         label_of(ui, c1, y, "密码（保留原密码需重新填写；LocalSystem 无需密码）");
-        ui.text_input("edit:pwd", &mut d.password, Rect::new(c1, y + 19.0, col_w, 34.0), InputOpts { password: true, ..Default::default() });
+        ui.text_input("edit:pwd", &mut d.password, Rect::new(c1, y + 18.0, col_w, 36.0), InputOpts { password: true, ..Default::default() });
         y += 64.0;
     }
     if d.start_kind != StartKind::Auto {
-        ui.text(px, y, FontKind::Body, 11.5, alpha(AMBER, 0.85), "提示：仅“自动”启动类型支持延迟自动启动；切换启动类型可能影响系统服务行为，请谨慎操作。");
+        ui.text(px, y, FontKind::Body, 13.0, alpha(AMBER, 0.92), "提示：仅“自动”启动类型支持延迟自动启动；切换启动类型可能影响系统服务行为，请谨慎操作。");
     }
 
     let fy = panel.bottom() - 56.0;
@@ -691,13 +691,13 @@ fn draw_confirm(ui: &mut Ui<'_>, v: &mut View, c: &mut ConfirmDraft) -> bool {
     let px = panel.x + 28.0;
     let pw = panel.w - 56.0;
     let mut y = panel.y + 76.0;
-    let mh = ui.text_wrap(px, y, FontKind::BodyBold, 15.5, TEXT, &c.message, pw, 2);
+    let mh = ui.text_wrap(px, y, FontKind::BodyBold, 16.5, TEXT, &c.message, pw, 2);
     y += mh + 8.0;
-    let dh = ui.text_wrap(px, y, FontKind::Body, 12.5, TEXT_DIM, &c.detail, pw, 3);
+    let dh = ui.text_wrap(px, y, FontKind::Body, 13.5, TEXT_DIM, &c.detail, pw, 3);
     y += dh + 10.0;
     if let Some(err) = c.error.clone() {
-        error_banner(ui, Rect::new(px, y, pw, 40.0), &err);
-        y += 48.0;
+        error_banner(ui, Rect::new(px, y, pw, 46.0), &err);
+        y += 54.0;
     }
     let mut purge_changed = false;
     if let ConfirmAction::Uninstall { purge_logs, .. } = &mut c.action {

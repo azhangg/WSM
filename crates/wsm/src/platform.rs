@@ -175,6 +175,21 @@ pub fn hwnd_from_window(window: &winit::window::Window) -> HWND {
     std::ptr::null_mut()
 }
 
+/// Show the borderless window and bring it to the foreground (used on first reveal).
+pub fn bring_to_front(window: &winit::window::Window) {
+    let hwnd = hwnd_from_window(window);
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+            hwnd,
+            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW,
+        );
+        windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
+    }
+}
+
 pub fn install_hittest(hwnd: HWND) {
     if hwnd.is_null() {
         return;

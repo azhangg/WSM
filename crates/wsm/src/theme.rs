@@ -20,17 +20,17 @@ pub const GREEN: C = rgb(61, 255, 162);
 pub const RED: C = rgb(255, 77, 109);
 pub const AMBER: C = rgb(255, 184, 76);
 pub const WHITE: C = [1.0, 1.0, 1.0, 1.0];
-pub const TEXT: C = rgb(224, 236, 250);
-pub const TEXT_DIM: C = rgb(146, 170, 200);
-pub const TEXT_FAINT: C = rgb(92, 112, 144);
+pub const TEXT: C = rgb(236, 243, 252);
+pub const TEXT_DIM: C = rgb(172, 192, 218);
+pub const TEXT_FAINT: C = rgb(126, 148, 178);
 pub const INK: C = rgb(5, 9, 16);
 
 pub const BG_DEEP: C = rgb(4, 6, 11);
-pub const PANEL: C = rgba(10, 18, 30, 0.88);
-pub const PANEL_2: C = rgba(14, 25, 41, 0.92);
-pub const INSET: C = rgba(4, 9, 16, 0.82);
-pub const LINE: C = rgba(70, 110, 155, 0.42);
-pub const LINE_SOFT: C = rgba(70, 110, 155, 0.2);
+pub const PANEL: C = rgba(8, 15, 26, 0.94);
+pub const PANEL_2: C = rgba(11, 21, 36, 0.95);
+pub const INSET: C = rgba(5, 10, 18, 0.93);
+pub const LINE: C = rgba(86, 128, 172, 0.46);
+pub const LINE_SOFT: C = rgba(86, 128, 172, 0.22);
 
 pub fn alpha(c: C, a: f32) -> C {
     [c[0], c[1], c[2], a]

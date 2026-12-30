@@ -45,7 +45,8 @@ fn hash12(p: vec2<f32>) -> f32 {
 fn fs_composite(in: FOut) -> @location(0) vec4<f32> {
     let uv = in.uv;
     let dir = uv - vec2<f32>(0.5, 0.5);
-    let ca = 0.0006 + g.glitch * 0.008;
+    // No chromatic aberration in normal rendering; only during glitch events.
+    let ca = g.glitch * 0.01;
     let uvr = uv + dir * ca;
     let uvb = uv - dir * ca;
 
@@ -71,17 +72,17 @@ fn fs_composite(in: FOut) -> @location(0) vec4<f32> {
     col += bl * g.bloom;
     col *= 1.0 - g.dim * 0.72;
 
-    // Scanlines (one logical pixel period).
+    // Very subtle scanlines (kept faint so text stays crisp).
     let line = 0.5 + 0.5 * sin(uv.y * g.phys.y + g.time * 1.2);
-    col *= 1.0 - 0.03 * line;
+    col *= 1.0 - 0.011 * line;
 
-    // Film grain.
+    // Faint film grain.
     let gr = hash12(uv * g.phys + vec2<f32>(g.time * 61.0, g.time * 37.0)) - 0.5;
-    col += vec3<f32>(gr * 0.012);
+    col += vec3<f32>(gr * 0.004);
 
     // Vignette.
     let v = smoothstep(1.15, 0.35, length(dir * vec2<f32>(1.0, 1.1)));
-    col *= mix(0.68, 1.0, v);
+    col *= mix(0.76, 1.0, v);
 
     // Soft shoulder to tame HDR overshoot.
     col = col / (1.0 + col * 0.12);

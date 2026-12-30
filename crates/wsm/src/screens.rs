@@ -108,27 +108,27 @@ fn draw_titlebar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
     ui.line_rot(cx, cy, 20.0, 3.0, -0.7853982, alpha(MAGENTA, 0.9));
     ui.circle(cx, cy, 3.2, rgb(240, 252, 255));
 
-    ui.text(54.0, vcenter_y(cy - 1.0, FontKind::Brand, 20.0), FontKind::Brand, 20.0, rgb(238, 250, 255), "WSM");
-    let bw = ui.measure(FontKind::Brand, 20.0, "WSM");
+    ui.text(54.0, vcenter_y(cy - 1.0, FontKind::Brand, 21.0), FontKind::Brand, 21.0, rgb(238, 250, 255), "WSM");
+    let bw = ui.measure(FontKind::Brand, 21.0, "WSM");
     let sub_x = 54.0 + bw + 10.0;
     let sub = "// NEON SERVICE GRID";
-    ui.text(sub_x, vcenter_y(cy + 1.0, FontKind::Head, 11.5), FontKind::Head, 11.5, alpha(CYAN, 0.78), sub);
-    let sw = ui.measure(FontKind::Head, 11.5, sub);
+    ui.text(sub_x, vcenter_y(cy + 1.0, FontKind::Head, 12.0), FontKind::Head, 12.0, alpha(CYAN, 0.78), sub);
+    let sw = ui.measure(FontKind::Head, 12.0, sub);
     // version tag
     let ver = concat!("v", env!("CARGO_PKG_VERSION"));
     let vx = sub_x + sw + 12.0;
     if vx + 44.0 < w * 0.42 {
-        ui.rect_border(Rect::new(vx, cy - 9.0, 40.0, 18.0), alpha(VIOLET, 0.2), alpha(VIOLET, 0.7), 1.0, 4.0);
-        ui.text_center(vx + 20.0, vcenter_y(cy, FontKind::Mono, 9.5), FontKind::Mono, 9.5, alpha(rgb(200, 190, 255), 0.95), ver);
+        ui.rect_border(Rect::new(vx, cy - 10.0, 46.0, 20.0), alpha(VIOLET, 0.2), alpha(VIOLET, 0.7), 1.0, 4.0);
+        ui.text_center(vx + 23.0, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(rgb(200, 190, 255), 0.95), ver);
     }
     // Admin badge
     if info.admin {
-        let ax = vx + 52.0;
+        let ax = vx + 56.0;
         if ax + 70.0 < w * 0.45 {
             let blink = 0.65 + 0.35 * (t * 2.6).sin();
-            ui.rect_border(Rect::new(ax, cy - 9.0, 64.0, 18.0), alpha(GREEN, 0.14), alpha(GREEN, 0.65), 1.0, 4.0);
-            ui.circle(ax + 10.0, cy, 2.6, alpha(GREEN, blink));
-            ui.text(ax + 17.0, vcenter_y(cy, FontKind::Mono, 9.5), FontKind::Mono, 9.5, alpha(GREEN, 0.95), "ADMIN");
+            ui.rect_border(Rect::new(ax, cy - 10.0, 70.0, 20.0), alpha(GREEN, 0.14), alpha(GREEN, 0.65), 1.0, 4.0);
+            ui.circle(ax + 11.0, cy, 2.8, alpha(GREEN, blink));
+            ui.text(ax + 19.0, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(GREEN, 0.95), "ADMIN");
         }
     }
 
@@ -137,12 +137,12 @@ fn draw_titlebar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
     let area = Rect::new(w * 0.42, 2.0, (w - right_area - 18.0 - w * 0.42).max(0.0), TITLEBAR_H - 4.0);
     if area.w > 140.0 {
         let ticker = "SYS.UPLINK :: SECURE CHANNEL :: SERVICE ORCHESTRATOR :: CYBER GRID ONLINE :: ";
-        let tick_w = ui.measure(FontKind::Mono, 10.5, ticker).max(1.0);
+        let tick_w = ui.measure(FontKind::Mono, 11.0, ticker).max(1.0);
         ui.push_clip(area);
         let off = -((t * 48.0) % tick_w);
         let mut x = area.x + off;
         while x < area.right() {
-            ui.text(x, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(CYAN, 0.4), ticker);
+            ui.text(x, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(CYAN, 0.4), ticker);
             x += tick_w;
         }
         ui.pop_clip();
@@ -191,19 +191,19 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let filters = [Filter::All, Filter::Running, Filter::Stopped, Filter::Hosted];
     for f in filters {
         let label = f.label();
-        let tw = ui.measure(FontKind::Body, 12.0, label);
-        let chip = Rect::new(cx, y, tw + 20.0, 26.0);
+        let tw = ui.measure(FontKind::Body, 13.0, label);
+        let chip = Rect::new(cx, y, tw + 24.0, 28.0);
         let selected = v.filter == f;
         let hovered = ui.hovered(chip);
         let hov = ui.anim(&format!("chip:{label}"), if hovered { 1.0 } else { 0.0 });
         if selected {
-            ui.rect_grad_border(chip, alpha(CYAN, 0.26), alpha(VIOLET, 0.16), alpha(CYAN, 0.9), 1.0, 13.0);
-            ui.glow_box(chip, alpha(CYAN, 0.4), 10.0, 0.2, 13.0);
+            ui.rect_grad_border(chip, alpha(CYAN, 0.26), alpha(VIOLET, 0.16), alpha(CYAN, 0.9), 1.0, 14.0);
+            ui.glow_box(chip, alpha(CYAN, 0.4), 10.0, 0.2, 14.0);
         } else {
-            ui.rect_border(chip, alpha(CYAN, 0.04 + 0.07 * hov), alpha(CYAN, 0.2 + 0.3 * hov), 1.0, 13.0);
+            ui.rect_border(chip, alpha(CYAN, 0.04 + 0.07 * hov), alpha(CYAN, 0.2 + 0.3 * hov), 1.0, 14.0);
         }
         let col = if selected { mix(CYAN_SOFT, WHITE, 0.3) } else { mix(TEXT_DIM, TEXT, hov) };
-        ui.text_center(chip.cx(), vcenter_y(chip.cy(), FontKind::Body, 12.0), if selected { FontKind::BodyBold } else { FontKind::Body }, 12.0, col, label);
+        ui.text_center(chip.cx(), vcenter_y(chip.cy(), FontKind::Body, 13.0), if selected { FontKind::BodyBold } else { FontKind::Body }, 12.0, col, label);
         if hovered && ui.input.clicked && !selected {
             v.filter = f;
             v.recompute_visible();
@@ -211,7 +211,7 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         }
         cx += chip.w + 7.0;
     }
-    y += 36.0;
+    y += 41.0;
 
     // Stats row.
     let total = v.services.len();
@@ -219,10 +219,10 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let stopped = v.services.iter().filter(|s| s.state == STATE_STOPPED).count();
     let hosted = v.services.iter().filter(|s| s.hosted_hint).count();
     let stats = format!("TOTAL {total}  RUN {running}  STOP {stopped}  HOST {hosted}");
-    ui.text(x, y, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 1.0), &stats);
+    ui.text(x, y, FontKind::Mono, 11.0, alpha(TEXT_FAINT, 1.0), &stats);
     let live = if v.backend_online { "● LIVE" } else { "○ OFFLINE" };
     let live_col = if v.backend_online { alpha(GREEN, 0.75 + 0.25 * (ui.time * 2.4).sin()) } else { RED };
-    ui.text_right(r.right() - pad, y, FontKind::Mono, 10.5, live_col, live);
+    ui.text_right(r.right() - pad, y, FontKind::Mono, 11.0, live_col, live);
     y += 22.0;
     ui.rect(Rect::new(x, y, w, 1.0), alpha(CYAN, 0.16), 0.0);
     y += 10.0;
@@ -324,13 +324,13 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         let max_text = row.right() - tx - right_pad;
         let name = if svc.display_name.trim().is_empty() { svc.name.as_str() } else { svc.display_name.as_str() };
         let name_col = mix(TEXT, WHITE, sel_k);
-        ui.text_clip(tx, row.y + 11.0, FontKind::BodyBold, 14.0, name_col, name, max_text);
+        ui.text_clip(tx, row.y + 9.0, FontKind::BodyBold, 15.0, name_col, name, max_text);
         // second line: key + hosted badge
-        let key_w = ui.text_clip(tx, row.y + 35.0, FontKind::Mono, 11.0, alpha(CYAN_SOFT, 0.75 + 0.2 * sel_k), &svc.name, max_text - 44.0);
-        if svc.hosted_hint && max_text > key_w + 46.0 {
+        let key_w = ui.text_clip(tx, row.y + 36.0, FontKind::Mono, 12.0, alpha(CYAN_SOFT, 0.8 + 0.2 * sel_k), &svc.name, max_text - 50.0);
+        if svc.hosted_hint && max_text > key_w + 52.0 {
             let bx = tx + key_w + 7.0;
-            ui.rect_border(Rect::new(bx, row.y + 35.0, 38.0, 15.0), alpha(VIOLET, 0.25), alpha(VIOLET, 0.75), 1.0, 4.0);
-            ui.text_center(bx + 19.0, row.y + 36.0, FontKind::Head, 9.5, rgb(208, 194, 255), "HOST");
+            ui.rect_border(Rect::new(bx, row.y + 36.0, 42.0, 17.0), alpha(VIOLET, 0.25), alpha(VIOLET, 0.75), 1.0, 4.0);
+            ui.text_center(bx + 21.0, row.y + 37.0, FontKind::Head, 10.5, rgb(208, 194, 255), "HOST");
         }
 
         // Right: state tag + chevron.
@@ -343,9 +343,9 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         } else {
             "…"
         };
-        ui.text_right(row.right() - 10.0, row.y + 13.0, FontKind::Mono, 9.5, alpha(col, 0.95), tag);
+        ui.text_right(row.right() - 10.0, row.y + 13.0, FontKind::Mono, 10.5, alpha(col, 0.95), tag);
         if svc.state == STATE_RUNNING && svc.pid != 0 {
-            ui.text_right(row.right() - 10.0, row.y + 37.0, FontKind::Mono, 9.0, alpha(TEXT_FAINT, 1.0), &format!("{}", svc.pid));
+            ui.text_right(row.right() - 10.0, row.y + 38.0, FontKind::Mono, 10.0, alpha(TEXT_FAINT, 1.0), &format!("{}", svc.pid));
         }
         let chev = if is_sel { "›" } else { "·" };
         ui.text_right(row.right() - 9.0, row.y + 26.0, FontKind::Body, if is_sel { 16.0 } else { 12.0 }, alpha(CYAN, 0.35 + 0.55 * sel_k), chev);
@@ -388,7 +388,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         ui.ring(cx, cy, 24.0, 2.5, alpha(CYAN, 0.15));
         ui.arc(cx, cy, 24.0, 3.0, ang, ang + 0.3, CYAN);
         ui.arc(cx, cy, 24.0, 3.0, ang + 0.5, ang + 0.6, MAGENTA);
-        ui.text_center(cx, cy + 46.0, FontKind::Mono, 11.5, alpha(CYAN_SOFT, 0.8), "SYNCING SERVICE TELEMETRY …");
+        ui.text_center(cx, cy + 46.0, FontKind::Mono, 12.0, alpha(CYAN_SOFT, 0.8), "SYNCING SERVICE TELEMETRY …");
         return;
     };
 
@@ -401,25 +401,25 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let actions_w = 590.0f32.min(w * 0.56);
     let title_w = (w - actions_w - 12.0).max(160.0);
     let name = if detail.display_name.trim().is_empty() { detail.name.as_str() } else { detail.display_name.as_str() };
-    ui.text_clip(x0, y - 2.0, FontKind::BodyBold, 25.0, rgb(240, 248, 255), name, title_w);
+    ui.text_clip(x0, y - 2.0, FontKind::BodyBold, 27.0, rgb(240, 248, 255), name, title_w);
     // glitch reflection line under the title
     if v.glitch > 0.02 {
-        ui.text(x0 + v.glitch * 6.0 * (t * 40.0).sin(), y - 2.0, FontKind::BodyBold, 25.0, alpha(MAGENTA, 0.35 * v.glitch), name);
+        ui.text(x0 + v.glitch * 6.0 * (t * 40.0).sin(), y - 2.0, FontKind::BodyBold, 27.0, alpha(MAGENTA, 0.35 * v.glitch), name);
     }
-    y += 38.0;
+    y += 41.0;
     let mut bx = x0;
-    bx += ui.text(bx, y, FontKind::Mono, 12.5, alpha(CYAN_SOFT, 0.95), &detail.name) + 10.0;
+    bx += ui.text(bx, y, FontKind::Mono, 13.5, alpha(CYAN_SOFT, 0.95), &detail.name) + 10.0;
     // hosted / native pill
     let (pill_txt, pill_col) = if detail.hosted { ("WSM HOSTED", VIOLET) } else { ("NATIVE", rgb(120, 140, 165)) };
-    let pw = ui.measure(FontKind::Head, 9.5, pill_txt) + 14.0;
+    let pw = ui.measure(FontKind::Head, 10.5, pill_txt) + 14.0;
     ui.rect_border(Rect::new(bx, y + 1.0, pw, 16.0), alpha(pill_col, 0.22), alpha(pill_col, 0.8), 1.0, 4.0);
-    ui.text_center(bx + pw * 0.5, y + 2.0, FontKind::Head, 9.5, mix(pill_col, WHITE, 0.45), pill_txt);
+    ui.text_center(bx + pw * 0.5, y + 2.0, FontKind::Head, 10.5, mix(pill_col, WHITE, 0.45), pill_txt);
     bx += pw + 8.0;
     // startup type pill
     let st_txt = format!("{} {}", detail.start_kind.tag(), if detail.delayed_auto { "+DELAY" } else { "" });
-    let sw = ui.measure(FontKind::Head, 9.5, &st_txt) + 14.0;
+    let sw = ui.measure(FontKind::Head, 10.5, &st_txt) + 14.0;
     ui.rect_border(Rect::new(bx, y + 1.0, sw, 16.0), alpha(CYAN, 0.1), alpha(CYAN, 0.45), 1.0, 4.0);
-    ui.text_center(bx + sw * 0.5, y + 2.0, FontKind::Head, 9.5, alpha(CYAN_SOFT, 0.85), &st_txt);
+    ui.text_center(bx + sw * 0.5, y + 2.0, FontKind::Head, 10.5, alpha(CYAN_SOFT, 0.85), &st_txt);
     bx += sw + 8.0;
     // account pill
     let acc = if detail.account.is_empty() { "LocalSystem" } else { detail.account.as_str() };
@@ -428,14 +428,14 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         ui.rect_border(Rect::new(bx, y + 1.0, aw, 16.0), alpha(TEXT_FAINT, 0.12), alpha(TEXT_FAINT, 0.5), 1.0, 4.0);
         ui.text(bx + 7.0, y + 2.5, FontKind::Mono, 10.0, alpha(TEXT_DIM, 0.95), acc);
     }
-    y += 27.0;
+    y += 30.0;
 
     // ---- status row ----
     let sc = status_color(detail.state);
     let (status_txt, status_cn) = (status_label(detail.state), status_cn(detail.state));
-    let sp_w = 8.0 + ui.measure(FontKind::Head, 12.5, status_txt) + 8.0 + ui.measure(FontKind::Body, 12.0, status_cn) + 24.0;
-    let sp = Rect::new(x0, y, sp_w, 26.0);
-    ui.rect_border(sp, alpha(sc, 0.16), alpha(sc, 0.65), 1.0, 13.0);
+    let sp_w = 8.0 + ui.measure(FontKind::Head, 13.5, status_txt) + 8.0 + ui.measure(FontKind::Body, 13.0, status_cn) + 28.0;
+    let sp = Rect::new(x0, y, sp_w, 28.0);
+    ui.rect_border(sp, alpha(sc, 0.16), alpha(sc, 0.65), 1.0, 14.0);
     if detail.state == STATE_RUNNING {
         let pulse = 0.6 + 0.4 * (t * 3.0).sin();
         ui.add_circle_glow(sp.x + 15.0, sp.cy(), 11.0, alpha(sc, 1.0), 0.5 * pulse);
@@ -446,9 +446,9 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         ui.ring(sp.x + 15.0, sp.cy(), 4.2, 1.8, alpha(sc, 0.9));
     }
     let tx = sp.x + 25.0;
-    let tw = ui.text(tx, vcenter_y(sp.cy(), FontKind::Head, 12.5), FontKind::Head, 12.5, mix(sc, WHITE, 0.25), status_txt);
-    ui.text(tx + tw + 8.0, vcenter_y(sp.cy(), FontKind::Body, 12.0), FontKind::Body, 12.0, alpha(TEXT_DIM, 0.95), status_cn);
-    y += 34.0;
+    let tw = ui.text(tx, vcenter_y(sp.cy(), FontKind::Head, 13.5), FontKind::Head, 13.5, mix(sc, WHITE, 0.25), status_txt);
+    ui.text(tx + tw + 8.0, vcenter_y(sp.cy(), FontKind::Body, 13.0), FontKind::Body, 13.0, alpha(TEXT_DIM, 0.95), status_cn);
+    y += 36.0;
 
     // meta chips: PID / uptime / restarts / exit
     let mut mx = x0;
@@ -572,7 +572,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     }
 
     // Divider + tabs.
-    let tabs_y = r.y + 152.0;
+    let tabs_y = r.y + 160.0;
     ui.rect(Rect::new(x0, tabs_y, w, 1.0), alpha(CYAN, 0.14), 0.0);
     let tab_labels = [("概览", "OVERVIEW"), ("运行配置", "CONFIG"), ("日志", "LOGS")];
     let tab_w = 168.0;
@@ -582,9 +582,9 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         let hov = ui.anim(&format!("tab:{i}"), if hovered { 1.0 } else { 0.0 });
         let active = (v.tab as f32 - i as f32).abs() < 0.5;
         let col = if active { mix(CYAN_SOFT, WHITE, 0.3) } else { mix(TEXT_DIM, TEXT, hov) };
-        let ty = tr.cy() - 14.0 * FontKind::BodyBold.line_h() * 0.5 - 1.0;
-        let cw = ui.text(tr.x + 18.0, ty, FontKind::BodyBold, 14.0, col, cn);
-        ui.text(tr.x + 18.0 + cw + 8.0, ty + 4.5, FontKind::Head, 10.0, alpha(if active { CYAN } else { TEXT_FAINT }, if active { 0.9 } else { 0.8 + 0.2 * hov }), en);
+        let ty = tr.cy() - 15.0 * FontKind::BodyBold.line_h() * 0.5 - 1.0;
+        let cw = ui.text(tr.x + 18.0, ty, FontKind::BodyBold, 15.0, col, cn);
+        ui.text(tr.x + 18.0 + cw + 8.0, ty + 4.5, FontKind::Head, 10.5, alpha(if active { CYAN } else { TEXT_FAINT }, if active { 0.9 } else { 0.8 + 0.2 * hov }), en);
         if hovered && ui.input.clicked && v.tab != i {
             v.tab = i;
             v.cmds.push(UiCmd::Glitch(0.25));
@@ -600,7 +600,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         1 => "RESTART REQUIRED TO APPLY",
         _ => "STDOUT / STDERR STREAMS",
     };
-    ui.text_right(x1 - 4.0, tabs_y + 15.0, FontKind::Mono, 10.0, alpha(TEXT_FAINT, 0.9), hint);
+    ui.text_right(x1 - 4.0, tabs_y + 14.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.9), hint);
 
     let content = Rect::new(x0, tabs_y + TABBAR_H + 10.0, w, (r.bottom() - tabs_y - TABBAR_H - 18.0).max(80.0));
     match v.tab {
@@ -611,11 +611,11 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
 }
 
 fn chip(ui: &mut Ui<'_>, x: f32, y: f32, text: &str, col: C, _idx: usize) -> f32 {
-    let tw = ui.measure(FontKind::Mono, 10.5, text);
-    let w = tw + 18.0;
-    let r = Rect::new(x, y, w, 22.0);
+    let tw = ui.measure(FontKind::Mono, 11.0, text);
+    let w = tw + 20.0;
+    let r = Rect::new(x, y, w, 24.0);
     ui.rect_border(r, alpha(col, 0.08), alpha(col, 0.32), 1.0, 4.0);
-    ui.text(x + 9.0, vcenter_y(y + 11.0, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(col, 0.95), text);
+    ui.text(x + 10.0, vcenter_y(y + 12.0, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(col, 0.95), text);
     w
 }
 
@@ -640,14 +640,14 @@ fn draw_empty_state(ui: &mut Ui<'_>, v: &mut View, r: Rect, t: f32) {
         ui.text_center(cx + 4.0 * g, cy + 112.0, FontKind::Brand, 27.0, alpha(CYAN, 0.4 * g), "AWAITING TARGET");
         ui.text_center(cx - 4.0 * g, cy + 112.0, FontKind::Brand, 27.0, alpha(MAGENTA, 0.4 * g), "AWAITING TARGET");
     }
-    ui.text_center(cx, cy + 152.0, FontKind::Body, 13.5, TEXT_DIM, "从左侧选择一个服务，或部署一个新的宿主服务");
+    ui.text_center(cx, cy + 152.0, FontKind::Body, 14.5, TEXT_DIM, "从左侧选择一个服务，或部署一个新的宿主服务");
     let bw = 220.0;
     let br = Rect::new(cx - bw * 0.5, cy + 190.0, bw, 48.0);
     if ui.button("empty:install", br, "＋ 部署新服务", "DEPLOY HOSTED SERVICE", BtnKind::Primary, true) {
         v.modal = Some(Modal::Install(InstallDraft::new()));
         v.cmds.push(UiCmd::Glitch(0.5));
     }
-    ui.text_center(cx, cy + 252.0, FontKind::Mono, 10.5, alpha(CYAN, 0.45), "TIP :: CTRL+F 搜索服务 · F5 刷新 · ↑↓ 切换目标");
+    ui.text_center(cx, cy + 252.0, FontKind::Mono, 11.0, alpha(CYAN, 0.45), "TIP :: CTRL+F 搜索服务 · F5 刷新 · ↑↓ 切换目标");
 }
 
 // ---------------------------------------------------------------------------
@@ -695,10 +695,10 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
             ui.glow_box(r, alpha(*col, 0.4), 14.0, 0.22 * hov, 8.0);
         }
         ui.rect(Rect::new(r.x + 12.0, r.y + 1.0, 34.0, 2.0), alpha(*col, 0.85), 1.0);
-        ui.text(r.x + 14.0, r.y + 12.0, FontKind::Mono, 9.5, alpha(TEXT_FAINT, 1.0), tag);
-        let tw = ui.measure(FontKind::Mono, 9.5, tag);
-        ui.text(r.x + 14.0 + tw + 7.0, r.y + 12.0, FontKind::Body, 11.5, alpha(TEXT_DIM, 0.9), cn);
-        ui.text_clip(r.x + 14.0, r.y + 34.0, *fk, 23.0, mix(*col, WHITE, 0.25), val, r.w - 24.0);
+        ui.text(r.x + 14.0, r.y + 12.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 1.0), tag);
+        let tw = ui.measure(FontKind::Mono, 10.5, tag);
+        ui.text(r.x + 14.0 + tw + 7.0, r.y + 12.0, FontKind::Body, 13.5, alpha(TEXT_DIM, 0.9), cn);
+        ui.text_clip(r.x + 14.0, r.y + 35.0, *fk, 24.0, mix(*col, WHITE, 0.25), val, r.w - 24.0);
         // tiny decorative bar
         ui.rect(Rect::new(r.right() - 30.0, r.bottom() - 12.0, 18.0, 2.0), alpha(*col, 0.35), 1.0);
         ui.rect(Rect::new(r.right() - 24.0, r.bottom() - 8.0, 12.0, 2.0), alpha(*col, 0.2), 1.0);
@@ -721,13 +721,13 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
         ("服务依赖", if detail.dependencies.is_empty() { "无".into() } else { detail.dependencies.join(", ") }, FontKind::Body, TEXT),
         ("描述", if detail.description.trim().is_empty() { "（未设置）".into() } else { detail.description.clone() }, FontKind::Body, TEXT_DIM),
     ];
-    let mut est_h = 16.0 + 34.0;
+    let mut est_h = 16.0 + 38.0;
     for (i, (_, val, _, _)) in rows.iter().enumerate() {
         if i == 0 || i == 4 {
-            let lines = (val.chars().count() / 46 + 1).min(if i == 0 { 2 } else { 3 }) as f32;
-            est_h += lines * 18.0 + 8.0;
+            let lines = (val.chars().count() / 42 + 1).min(if i == 0 { 2 } else { 3 }) as f32;
+            est_h += lines * 19.5 + 9.0;
         } else {
-            est_h += 24.0;
+            est_h += 26.0;
         }
     }
     let card = Rect::new(lx, identity_top, left_w, est_h);
@@ -738,8 +738,8 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
     ui.section_title(ix, cy, CYAN, "服务身份", "IDENTITY");
     cy += 32.0;
     for (i, (label, val, fk, fc)) in rows.iter().enumerate() {
-        let lw = 84.0;
-        ui.text(ix, cy + 1.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), label);
+        let lw = 92.0;
+        ui.text(ix, cy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), label);
         let vx = ix + lw;
         let vw = iw - lw - if i == 0 { 58.0 } else { 0.0 };
         if i == 0 {
@@ -749,13 +749,13 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
                 v.cmds.push(UiCmd::Copy(val.clone()));
                 v.cmds.push(UiCmd::Toast(ToastKind::Info, "路径已复制到剪贴板".into()));
             }
-            cy += h.max(20.0) + 8.0;
+            cy += h.max(24.0) + 9.0;
         } else if i == 4 {
             let h = ui.text_wrap(vx, cy, *fk, 12.0, *fc, val, vw, 3);
-            cy += h.max(18.0);
+            cy += h.max(21.0);
         } else {
-            ui.text_clip(vx, cy, *fk, if *fk == FontKind::Mono { 11.5 } else { 12.5 }, *fc, val, vw);
-            cy += 24.0;
+            ui.text_clip(vx, cy, *fk, if *fk == FontKind::Mono { 12.0 } else { 13.5 }, *fc, val, vw);
+            cy += 26.0;
         }
     }
     let left_bottom = card.bottom();
@@ -764,7 +764,7 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
     let cards_gap = 14.0;
     let mut ry = y;
     // Telemetry card
-    let tele_h = 208.0;
+    let tele_h = 218.0;
     let tr = Rect::new(rx, ry, right_w, tele_h);
     ui.panel(tr, MAGENTA);
     let tx = tr.x + 16.0;
@@ -783,32 +783,32 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
             let cw = (tw - 8.0) / 4.0;
             for (i, (k, val)) in items.iter().enumerate() {
                 let cx = tx + i as f32 * (cw + 2.6);
-                ui.text(cx, ty, FontKind::Mono, 9.0, alpha(TEXT_FAINT, 1.0), k);
-                ui.text_clip(cx, ty + 13.0, FontKind::Head, 13.0, if i == 2 { CYAN_SOFT } else { TEXT }, val, cw - 4.0);
+                ui.text(cx, ty, FontKind::Mono, 10.0, alpha(TEXT_FAINT, 1.0), k);
+                ui.text_clip(cx, ty + 13.0, FontKind::Head, 14.0, if i == 2 { CYAN_SOFT } else { TEXT }, val, cw - 4.0);
             }
         } else {
-            ui.text(tx, ty, FontKind::Body, 12.0, alpha(TEXT_DIM, 0.9), "等待宿主上报状态文件…");
+            ui.text(tx, ty, FontKind::Body, 13.0, alpha(TEXT_DIM, 0.9), "等待宿主上报状态文件…");
         }
-        ty += 44.0;
+        ty += 46.0;
     } else if let Some(ps) = stats {
-        ui.text(tx, ty, FontKind::Mono, 11.0, alpha(TEXT_DIM, 0.95), &format!("PID {} · CPU {:.1}% · MEM {:.1} MB (single core %)", detail.pid, ps.cpu_pct, ps.mem_mb));
-        ty += 26.0;
+        ui.text(tx, ty, FontKind::Mono, 12.0, alpha(TEXT_DIM, 0.95), &format!("PID {} · CPU {:.1}% · MEM {:.1} MB (single core %)", detail.pid, ps.cpu_pct, ps.mem_mb));
+        ty += 28.0;
     } else {
-        ui.text(tx, ty, FontKind::Body, 12.0, alpha(TEXT_DIM, 0.9), "原生服务无 WSM 宿主运行时数据");
-        ty += 26.0;
+        ui.text(tx, ty, FontKind::Body, 13.0, alpha(TEXT_DIM, 0.9), "原生服务无 WSM 宿主运行时数据");
+        ty += 28.0;
     }
     // CPU sparkline
     let cpu_vals: Vec<f32> = v.cpu_hist.iter().copied().collect();
     let sw = (tw - 12.0) * 0.5;
     let cpu_cur = cpu_vals.last().copied().unwrap_or(0.0);
     let mem_cur = v.mem_hist.back().copied().unwrap_or(0.0);
-    ui.text(tx, ty, FontKind::Mono, 9.5, alpha(CYAN_SOFT, 0.85), &format!("CPU {:>5.1}%", cpu_cur));
-    ui.text(tx + sw + 12.0, ty, FontKind::Mono, 9.5, alpha(VIOLET, 0.95), &format!("MEM {:>6.1} MB", mem_cur));
-    ty += 15.0;
-    ui.sparkline(Rect::new(tx, ty, sw, 58.0), &cpu_vals, 100.0, CYAN);
+    ui.text(tx, ty, FontKind::Mono, 10.5, alpha(CYAN_SOFT, 0.85), &format!("CPU {:>5.1}%", cpu_cur));
+    ui.text(tx + sw + 12.0, ty, FontKind::Mono, 10.5, alpha(VIOLET, 0.95), &format!("MEM {:>6.1} MB", mem_cur));
+    ty += 17.0;
+    ui.sparkline(Rect::new(tx, ty, sw, 60.0), &cpu_vals, 100.0, CYAN);
     let mem_vals: Vec<f32> = v.mem_hist.iter().copied().collect();
     let mem_max = mem_vals.iter().cloned().fold(0.0f32, f32::max).max(16.0) * 1.25;
-    ui.sparkline(Rect::new(tx + sw + 12.0, ty, sw, 58.0), &mem_vals, mem_max, VIOLET);
+    ui.sparkline(Rect::new(tx + sw + 12.0, ty, sw, 60.0), &mem_vals, mem_max, VIOLET);
     ry += tele_h + cards_gap;
 
     // Runtime config snapshot card (hosted only)
@@ -820,7 +820,7 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
                 ("THREAD", cfg.stop_thread),
                 ("KILL", cfg.stop_terminate),
             ];
-            let snap_h = 190.0;
+            let snap_h = 204.0;
             let sr = Rect::new(rx, ry, right_w, snap_h);
             ui.panel(sr, VIOLET);
             let sx = sr.x + 16.0;
@@ -832,40 +832,40 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
                 v.tab = 1;
             }
             sy += 32.0;
-            let lw = 76.0;
-            ui.text(sx, sy + 1.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), "程序与参数");
+            let lw = 86.0;
+            ui.text(sx, sy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "程序与参数");
             let prog = if cfg.app_args.trim().is_empty() { cfg.app_path.clone() } else { format!("{} {}", cfg.app_path, cfg.app_args) };
-            ui.text_clip(sx + lw, sy, FontKind::Mono, 11.5, TEXT, &prog, sw2 - lw);
-            sy += 24.0;
-            ui.text(sx, sy + 1.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), "工作目录");
+            ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, TEXT, &prog, sw2 - lw);
+            sy += 26.0;
+            ui.text(sx, sy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "工作目录");
             let dir_txt = if cfg.app_dir.trim().is_empty() { "（与程序相同）".to_string() } else { cfg.app_dir.clone() };
-            ui.text_clip(sx + lw, sy, FontKind::Mono, 11.5, TEXT, &dir_txt, sw2 - lw);
-            sy += 24.0;
-            ui.text(sx, sy + 1.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), "退出策略");
+            ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, TEXT, &dir_txt, sw2 - lw);
+            sy += 26.0;
+            ui.text(sx, sy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "退出策略");
             let exit_txt = format!("{} · 节流 {}ms · 重启延迟 {}ms", cfg.exit_default.tag(), cfg.throttle_ms, cfg.restart_delay_ms);
-            ui.text_clip(sx + lw, sy, FontKind::Mono, 11.5, if cfg.exit_default == ExitAction::Restart { CYAN_SOFT } else { AMBER }, &exit_txt, sw2 - lw);
-            sy += 24.0;
-            ui.text(sx, sy + 3.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), "停止序列");
+            ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, if cfg.exit_default == ExitAction::Restart { CYAN_SOFT } else { AMBER }, &exit_txt, sw2 - lw);
+            sy += 26.0;
+            ui.text(sx, sy + 3.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "停止序列");
             let mut cx = sx + lw;
             for (tag, on) in stop_chips {
-                let tw = ui.measure(FontKind::Head, 9.5, tag) + 14.0;
+                let tw = ui.measure(FontKind::Head, 10.5, tag) + 14.0;
                 let col = if on { GREEN } else { TEXT_FAINT };
                 ui.rect_border(Rect::new(cx, sy, tw, 17.0), alpha(col, 0.12), alpha(col, if on { 0.7 } else { 0.35 }), 1.0, 4.0);
-                ui.text_center(cx + tw * 0.5, sy + 2.0, FontKind::Head, 9.5, alpha(col, 0.95), tag);
+                ui.text_center(cx + tw * 0.5, sy + 2.0, FontKind::Head, 10.5, alpha(col, 0.95), tag);
                 cx += tw + 6.0;
             }
             sy += 26.0;
-            ui.text(sx, sy + 1.0, FontKind::Body, 12.0, alpha(TEXT_FAINT, 1.0), "日志重定向");
+            ui.text(sx, sy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "日志重定向");
             let log_txt = format!(
                 "{} · {}",
                 if cfg.rotate { format!("轮转 {:.1}MB × {}", cfg.rotate_bytes as f64 / 1048576.0, cfg.rotate_keep) } else { "不轮转".into() },
                 cfg.stdout_path
             );
-            ui.text_clip(sx + lw, sy, FontKind::Mono, 11.5, TEXT_DIM, &log_txt, sw2 - lw);
+            ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, TEXT_DIM, &log_txt, sw2 - lw);
             ry += snap_h + cards_gap;
 
             // Log tail card
-            let tail_h = 190.0;
+            let tail_h = 204.0;
             let lr = Rect::new(rx, ry, right_w, tail_h);
             ui.panel(lr, CYAN);
             let lx2 = lr.x + 16.0;
@@ -878,25 +878,25 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
             ly += 32.0;
             let tail_lines: Vec<&String> = v.log_out.iter().rev().take(7).collect::<Vec<_>>().into_iter().rev().collect();
             if tail_lines.is_empty() {
-                ui.text(lx2, ly + 10.0, FontKind::Mono, 11.0, alpha(TEXT_FAINT, 0.9), "NO OUTPUT YET // 等待进程写入 stdout …");
+                ui.text(lx2, ly + 10.0, FontKind::Mono, 12.0, alpha(TEXT_FAINT, 0.9), "NO OUTPUT YET // 等待进程写入 stdout …");
             } else {
                 for line in tail_lines {
-                    ui.text_clip(lx2, ly, FontKind::Mono, 11.0, log_line_color(line), line, lr.w - 32.0);
-                    ly += 18.0;
+                    ui.text_clip(lx2, ly, FontKind::Mono, 12.0, log_line_color(line), line, lr.w - 32.0);
+                    ly += 19.5;
                 }
             }
             ry += tail_h + cards_gap;
         }
     } else {
         // Native service info card
-        let nr = Rect::new(rx, ry, right_w, 130.0);
+        let nr = Rect::new(rx, ry, right_w, 142.0);
         ui.panel(nr, VIOLET);
         let nx = nr.x + 16.0;
         let mut ny = nr.y + 14.0;
         ui.section_title(nx, ny, VIOLET, "原生服务提示", "NATIVE");
         ny += 32.0;
-        ui.text_wrap(nx, ny, FontKind::Body, 12.5, TEXT_DIM, "WSM 可以启停、编辑原生服务的基础属性（显示名、描述、启动类型、账户、依赖）。若要获得日志重定向、崩溃自动重启、退出节流等宿主能力，请将程序重新部署为 WSM 宿主服务。", nr.w - 32.0, 3);
-        ry += 130.0 + cards_gap;
+        ui.text_wrap(nx, ny, FontKind::Body, 13.5, TEXT_DIM, "WSM 可以启停、编辑原生服务的基础属性（显示名、描述、启动类型、账户、依赖）。若要获得日志重定向、崩溃自动重启、退出节流等宿主能力，请将程序重新部署为 WSM 宿主服务。", nr.w - 32.0, 3);
+        ry += 142.0 + cards_gap;
     }
 
     let content_bottom = ry.max(left_bottom);
@@ -940,9 +940,9 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
     let mut sx = x;
     let stream_before = v.log_stream;
     for (label, val) in segs {
-        let tw = ui.measure(FontKind::Body, 12.0, label);
-        let sw = tw + 24.0;
-        let r = Rect::new(sx, y, sw, 32.0);
+        let tw = ui.measure(FontKind::Body, 13.0, label);
+        let sw = tw + 27.0;
+        let r = Rect::new(sx, y, sw, 34.0);
         let selected = v.log_stream == val;
         let hovered = ui.hovered(r);
         let hov = ui.anim(&format!("logseg:{val}"), if hovered { 1.0 } else { 0.0 });
@@ -951,7 +951,7 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
         } else {
             ui.rect_border(r, alpha(CYAN, 0.04 + 0.06 * hov), alpha(CYAN, 0.2 + 0.3 * hov), 1.0, 5.0);
         }
-        ui.text_center(r.cx(), vcenter_y(r.cy(), FontKind::Body, 12.0), if selected { FontKind::BodyBold } else { FontKind::Body }, 12.0, if selected { mix(CYAN_SOFT, WHITE, 0.3) } else { mix(TEXT_DIM, TEXT, hov) }, label);
+        ui.text_center(r.cx(), vcenter_y(r.cy(), FontKind::Body, 13.0), if selected { FontKind::BodyBold } else { FontKind::Body }, 12.0, if selected { mix(CYAN_SOFT, WHITE, 0.3) } else { mix(TEXT_DIM, TEXT, hov) }, label);
         if hovered && ui.input.clicked && !selected {
             v.log_stream = val;
             v.log_scroll = 0.0;
@@ -965,22 +965,22 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
     // auto scroll checkbox
     let auto_x = sx + 12.0;
     if auto_x + 110.0 < x + w - 330.0 {
-        ui.checkbox("log:auto", auto_x, y + 16.0, &mut v.log_autoscroll, "自动滚动");
+        ui.checkbox("log:auto", auto_x, y + 17.0, &mut v.log_autoscroll, "自动滚动");
     }
     // right: search + open folder
-    let folder_r = Rect::new(x + w - 124.0, y, 124.0, 32.0);
+    let folder_r = Rect::new(x + w - 130.0, y, 130.0, 34.0);
     if ui.button("log:folder", folder_r, "打开日志目录", "", BtnKind::Ghost, true) {
         let dir = wsm_core::registry::log_dir(&detail.name);
         v.cmds.push(UiCmd::OpenFolder(dir.to_string_lossy().into_owned()));
     }
     let search_w = 230.0;
-    let search_r = Rect::new(folder_r.x - 8.0 - search_w, y, search_w, 32.0);
+    let search_r = Rect::new(folder_r.x - 8.0 - search_w, y, search_w, 34.0);
     if search_r.x > sx + 140.0 {
         if ui.text_input("log.search", &mut v.log_search, search_r, InputOpts { placeholder: "过滤关键字…", ..Default::default() }) {
             v.log_scroll = 0.0;
         }
     }
-    y += 42.0;
+    y += 44.0;
 
     // ---- stream data ----
     let stream_lines: Vec<&String> = match v.log_stream {
@@ -1005,7 +1005,7 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
     // subtle top glow line
     ui.glow_box(Rect::new(view.x + 20.0, view.y, view.w - 40.0, 1.0), alpha(CYAN, 0.4), 6.0, 0.25, 0.5);
 
-    let line_h = 20.0;
+    let line_h = 21.0;
     let pad_top = 10.0;
     let total_h = lines.len() as f32 * line_h + pad_top * 2.0;
     v.log_h = total_h;
@@ -1031,14 +1031,14 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
                 col = mix(col, ACID, 0.6);
             }
             // line number gutter
-            ui.text(view.x + 12.0, ly + 2.0, FontKind::Mono, 9.5, alpha(TEXT_FAINT, 0.55), &format!("{:>4}", i + 1));
-            ui.text_clip(view.x + 48.0, ly + 1.0, FontKind::Mono, 12.0, col, line, view.w - 66.0);
+            ui.text(view.x + 12.0, ly + 2.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.55), &format!("{:>4}", i + 1));
+            ui.text_clip(view.x + 54.0, ly, FontKind::Mono, 13.0, col, line, view.w - 76.0);
         }
     }
     ui.pop_clip();
     // Footer hint inside the log frame (bottom-left, tiny).
     let meta = format!("{} LINES  ·  OFFSET {:.0}  ·  {} ", lines.len(), v.log_scroll, if v.log_autoscroll { "AUTO-SCROLL" } else { "MANUAL" });
-    ui.text(view.x + 12.0, view.bottom() + 4.0, FontKind::Mono, 9.5, alpha(TEXT_FAINT, 0.85), &meta);
+    ui.text(view.x + 14.0, view.bottom() + 4.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.9), &meta);
 }
 
 /// Sort key extracted from the leading "[YYYY-MM-DD HH:MM:SS.mmm]" timestamp, if present.
@@ -1064,16 +1064,16 @@ fn draw_statusbar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo, r: Rect) {
     ui.add_circle_glow(r.x + 16.0, cy, 9.0, alpha(col, 1.0), 0.4 * blink);
     ui.circle(r.x + 16.0, cy, 3.0, col);
     let mut x = r.x + 26.0;
-    x += ui.text(x, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(col, 0.95), if v.backend_online { "SCM LINK ONLINE" } else { "SCM LINK OFFLINE" }) + 16.0;
-    ui.text(x, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.95), &info.gpu);
+    x += ui.text(x, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(col, 0.95), if v.backend_online { "SCM LINK ONLINE" } else { "SCM LINK OFFLINE" }) + 16.0;
+    ui.text(x, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(TEXT_FAINT, 0.95), &info.gpu);
     // right side
     let rx = r.right() - 14.0;
-    let cw = ui.text_right(rx, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(TEXT_DIM, 0.95), &info.clock);
+    let cw = ui.text_right(rx, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(TEXT_DIM, 0.95), &info.clock);
     let fx = rx - cw - 18.0;
-    let fw = ui.text_right(fx, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.95), &format!("{:.0} FPS", info.fps));
+    let fw = ui.text_right(fx, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(TEXT_FAINT, 0.95), &format!("{:.0} FPS", info.fps));
     let ax = fx - fw - 18.0;
     let acol = if info.admin { GREEN } else { AMBER };
-    ui.text_right(ax, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(acol, 0.95), if info.admin { "ADMIN ▲" } else { "STANDARD USER" });
+    ui.text_right(ax, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(acol, 0.95), if info.admin { "ADMIN ▲" } else { "STANDARD USER" });
 }
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1081,7 @@ fn draw_statusbar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo, r: Rect) {
 // ---------------------------------------------------------------------------
 fn draw_toasts(ui: &mut Ui<'_>, v: &mut View, vw: f32, vh: f32) {
     let mut y = vh - STATUSBAR_H - 14.0;
-    let w = 360.0;
+    let w = 384.0;
     let x = vw - 18.0 - w;
     for t in v.toasts.iter().rev() {
         let appear = ((4.6 - t.ttl) / 0.22).clamp(0.0, 1.0);
@@ -1092,7 +1092,7 @@ fn draw_toasts(ui: &mut Ui<'_>, v: &mut View, vw: f32, vh: f32) {
             ToastKind::Err => (RED, "ERR", "!"),
             ToastKind::Info => (CYAN, "INFO", "i"),
         };
-        let h = 52.0;
+        let h = 56.0;
         y -= h;
         let r = Rect::new(x + (1.0 - k) * 30.0, y, w, h);
         ui.rect(r, alpha(rgb(9, 17, 29), 0.96 * k), 8.0);
@@ -1104,8 +1104,8 @@ fn draw_toasts(ui: &mut Ui<'_>, v: &mut View, vw: f32, vh: f32) {
         ui.ring(r.x + 24.0, r.cy(), 9.0, 1.2, alpha(col, 0.8 * k));
         let th = 11.0 * FontKind::BodyBold.line_h();
         ui.text_center(r.x + 24.0, r.cy() - th * 0.5 + 0.5, FontKind::BodyBold, 11.0, alpha(col, k), glyph);
-        ui.text(r.x + 42.0, r.y + 10.0, FontKind::Mono, 9.5, alpha(col, 0.9 * k), label);
-        ui.text_clip(r.x + 42.0, r.y + 24.0, FontKind::Body, 12.5, alpha(TEXT, k), &t.text, w - 56.0);
+        ui.text(r.x + 42.0, r.y + 11.0, FontKind::Mono, 10.5, alpha(col, 0.9 * k), label);
+        ui.text_clip(r.x + 42.0, r.y + 26.0, FontKind::Body, 13.5, alpha(TEXT, k), &t.text, w - 60.0);
         // remaining time bar
         ui.rect(Rect::new(r.x + 42.0, r.bottom() - 6.0, (w - 56.0) * (t.ttl / 4.6).clamp(0.0, 1.0), 2.0), alpha(col, 0.5 * k), 1.0);
         y -= 8.0;

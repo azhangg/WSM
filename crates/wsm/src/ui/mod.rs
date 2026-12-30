@@ -492,7 +492,7 @@ impl<'a> Ui<'a> {
         let hovered = enabled && self.hovered(r);
         let key = format!("hov:{id}");
         let hov = self.anim(&key, if hovered { 1.0 } else { 0.0 });
-        let dim = if enabled { 1.0 } else { 0.42 };
+        let dim = if enabled { 1.0 } else { 0.32 };
         let radius = 7.0;
         match kind {
             BtnKind::Primary => {
@@ -541,16 +541,16 @@ impl<'a> Ui<'a> {
 
     fn button_label(&mut self, r: Rect, label: &str, sub: &str, col: C, sub_col: C) {
         if sub.is_empty() {
-            let size = 14.5;
+            let size = 15.5;
             let th = size * FontKind::BodyBold.line_h();
             self.text_center(r.cx(), r.cy() - th * 0.5, FontKind::BodyBold, size, col, label);
         } else {
-            let lh = 14.0 * FontKind::BodyBold.line_h();
-            let sh = 9.5 * FontKind::Head.line_h();
-            let total = lh + sh - 2.0;
+            let lh = 15.0 * FontKind::BodyBold.line_h();
+            let sh = 10.0 * FontKind::Head.line_h();
+            let total = lh + sh - 1.0;
             let y0 = r.cy() - total * 0.5;
-            self.text_center(r.cx(), y0, FontKind::BodyBold, 14.0, col, label);
-            self.text_center(r.cx(), y0 + lh - 2.0, FontKind::Head, 9.5, sub_col, sub);
+            self.text_center(r.cx(), y0, FontKind::BodyBold, 15.0, col, label);
+            self.text_center(r.cx(), y0 + lh - 1.0, FontKind::Head, 10.0, sub_col, sub);
         }
     }
 
@@ -606,8 +606,8 @@ impl<'a> Ui<'a> {
     }
 
     pub fn checkbox(&mut self, id: &str, x: f32, y_center: f32, checked: &mut bool, label: &str) -> bool {
-        let box_r = Rect::new(x, y_center - 9.0, 18.0, 18.0);
-        let hit = Rect::new(x, y_center - 14.0, 18.0 + 8.0 + self.measure(FontKind::Body, 13.0, label), 28.0);
+        let box_r = Rect::new(x, y_center - 9.5, 19.0, 19.0);
+        let hit = Rect::new(x, y_center - 14.0, 19.0 + 9.0 + self.measure(FontKind::Body, 13.5, label), 28.0);
         let hovered = self.hovered(hit);
         let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
         let acc = CYAN;
@@ -619,15 +619,15 @@ impl<'a> Ui<'a> {
         let border = if *checked { alpha(acc, 0.95) } else { alpha(acc, 0.4 + 0.4 * hov) };
         self.rect_border(box_r, fill, border, 1.2, 4.0);
         if *checked {
-            self.line(x + 4.0, y_center + 0.2, x + 8.0, y_center + 4.2, 1.8, CYAN_SOFT);
-            self.line(x + 8.0, y_center + 4.2, x + 14.2, y_center - 4.4, 1.8, CYAN_SOFT);
+            self.line(x + 4.4, y_center + 0.3, x + 8.3, y_center + 4.3, 1.9, CYAN_SOFT);
+            self.line(x + 8.3, y_center + 4.3, x + 14.8, y_center - 4.6, 1.9, CYAN_SOFT);
             if hov > 0.02 {
                 self.glow_box(box_r, alpha(CYAN, 0.5), 10.0, 0.3 * hov, 4.0);
             }
         }
-        let th = 13.0 * FontKind::Body.line_h();
+        let th = 13.5 * FontKind::Body.line_h();
         let col = mix(TEXT_DIM, TEXT, hov);
-        self.text(x + 26.0, y_center - th * 0.5, FontKind::Body, 13.0, col, label);
+        self.text(x + 27.0, y_center - th * 0.5, FontKind::Body, 13.5, col, label);
         let clicked = hovered && self.input.clicked;
         if clicked {
             *checked = !*checked;
@@ -651,13 +651,13 @@ impl<'a> Ui<'a> {
             } else {
                 self.rect_border(sr, alpha(CYAN, 0.04 + 0.07 * hov), alpha(CYAN, 0.22 + 0.3 * hov), 1.0, 5.0);
             }
-            let th = 13.0 * FontKind::Body.line_h();
+            let th = 13.5 * FontKind::Body.line_h();
             let col = if selected {
                 mix(CYAN_SOFT, WHITE, 0.35)
             } else {
                 mix(TEXT_DIM, TEXT, hov)
             };
-            self.text_center(sr.cx(), sr.cy() - th * 0.5, FontKind::BodyBold, 13.0, col, label);
+            self.text_center(sr.cx(), sr.cy() - th * 0.5, FontKind::BodyBold, 13.5, col, label);
             if hovered && self.input.clicked && !selected {
                 *value = *v;
                 changed = true;
@@ -676,13 +676,11 @@ impl<'a> Ui<'a> {
         let hov_r_a = self.anim(&format!("hov:{id}:r"), if hov_r { 1.0 } else { 0.0 });
         let dim = if enabled { 1.0 } else { 0.4 };
         self.rect_border(r, alpha(INSET, 0.95), alpha(CYAN, 0.3 + 0.4 * hov_l_a.max(hov_r_a)), 1.0, 5.0);
-        let th = 15.0 * FontKind::Body.line_h();
-        self.text_center(left.cx(), left.cy() - th * 0.5 + 1.0, FontKind::BodyBold, 15.0, alpha(mix(TEXT_DIM, CYAN_SOFT, hov_l_a), dim), "‹");
-        self.text_center(right.cx(), right.cy() - th * 0.5 + 1.0, FontKind::BodyBold, 15.0, alpha(mix(TEXT_DIM, CYAN_SOFT, hov_r_a), dim), "›");
-        let tw = self.measure(FontKind::Body, 13.0, text);
-        let _ = tw;
-        let cth = 13.0 * FontKind::Body.line_h();
-        self.text_clip(r.x + 30.0, r.cy() - cth * 0.5, FontKind::Body, 13.0, alpha(TEXT, dim), text, r.w - 60.0);
+        let th = 16.0 * FontKind::Body.line_h();
+        self.text_center(left.cx(), left.cy() - th * 0.5 + 1.0, FontKind::BodyBold, 16.0, alpha(mix(TEXT_DIM, CYAN_SOFT, hov_l_a), dim), "‹");
+        self.text_center(right.cx(), right.cy() - th * 0.5 + 1.0, FontKind::BodyBold, 16.0, alpha(mix(TEXT_DIM, CYAN_SOFT, hov_r_a), dim), "›");
+        let cth = 13.5 * FontKind::Body.line_h();
+        self.text_clip(r.x + 30.0, r.cy() - cth * 0.5, FontKind::Body, 13.5, alpha(TEXT, dim), text, r.w - 60.0);
         if hov_l && self.input.clicked {
             return -1;
         }
@@ -717,7 +715,7 @@ impl<'a> Ui<'a> {
                 let base = tx - if focused { st_prev.scroll } else { 0.0 };
                 caret = 0;
                 for (i, ch) in display.iter().enumerate() {
-                    let cw = self.measure(FontKind::Body, 13.5, &ch.to_string());
+                    let cw = self.measure(FontKind::Body, 14.5, &ch.to_string());
                     if click_x >= base + acc + cw * 0.5 {
                         caret = i + 1;
                     }
@@ -881,7 +879,7 @@ impl<'a> Ui<'a> {
 
         let tx = r.x + 10.0;
         let avail = r.w - 20.0;
-        let size = 13.5;
+        let size = 14.5;
         let kind = if opts.mono { FontKind::Mono } else { FontKind::Body };
         let display: String = if opts.password {
             value.chars().map(|_| '•').collect()
@@ -933,9 +931,9 @@ impl<'a> Ui<'a> {
 
         // Text or placeholder
         if display.is_empty() && preedit.is_none() {
-            self.text(tx, ty, FontKind::Body, size, alpha(TEXT_FAINT, 0.85), opts.placeholder);
+            self.text(tx, ty, FontKind::Body, size, alpha(TEXT_FAINT, 0.95), opts.placeholder);
         } else {
-            self.text(tx - scroll, ty, kind, size, if focused { TEXT } else { rgb(200, 216, 236) }, &display);
+            self.text(tx - scroll, ty, kind, size, if focused { TEXT } else { rgb(228, 238, 250) }, &display);
         }
 
         // IME preedit
@@ -1066,11 +1064,11 @@ impl<'a> Ui<'a> {
     pub fn section_title(&mut self, x: f32, y: f32, accent: C, title: &str, tag: &str) {
         self.rect(Rect::new(x, y + 2.0, 3.0, 16.0), accent, 1.5);
         self.glow_box(Rect::new(x, y + 2.0, 3.0, 16.0), alpha(accent, 0.6), 8.0, 0.35, 1.5);
-        let size = 14.0;
-        self.text(x + 11.0, y, FontKind::BodyBold, size, TEXT, title);
+        let size = 15.0;
+        self.text(x + 11.0, y - 1.0, FontKind::BodyBold, size, TEXT, title);
         if !tag.is_empty() {
             let tw = self.measure(FontKind::BodyBold, size, title);
-            self.text(x + 11.0 + tw + 10.0, y + 2.0, FontKind::Head, 11.0, alpha(accent, 0.9), tag);
+            self.text(x + 11.0 + tw + 10.0, y + 2.0, FontKind::Head, 11.5, alpha(accent, 0.9), tag);
         }
     }
 }

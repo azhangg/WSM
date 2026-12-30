@@ -74,6 +74,9 @@ pub struct App {
     scale: f32,
     ime_on: bool,
     startup_logged: bool,
+    snapshot_arrived: bool,
+    window_shown: bool,
+    frames_presented: u32,
 }
 
 impl App {
@@ -107,6 +110,9 @@ impl App {
             scale: 1.0,
             ime_on: false,
             startup_logged: false,
+            snapshot_arrived: false,
+            window_shown: false,
+            frames_presented: 0,
         }
     }
 
@@ -142,7 +148,10 @@ impl App {
     fn pump_backend(&mut self) {
         while let Ok(msg) = self.backend_rx.try_recv() {
             match msg {
-                BackendMsg::Snapshot(list) => self.view.update_snapshot(list),
+                BackendMsg::Snapshot(list) => {
+                    self.snapshot_arrived = true;
+                    self.view.update_snapshot(list);
+                }
                 BackendMsg::Detail(d) => self.view.update_detail(*d),
                 BackendMsg::Online(b) => self.view.backend_online = b,
                 BackendMsg::ActionResult { action, target, result } => {
@@ -449,7 +458,7 @@ impl App {
             mouse: [self.input.mouse.0, self.input.mouse.1],
             mouse_active,
             glitch: self.view.glitch,
-            bloom: 0.62,
+            bloom: if std::env::var_os("WSM_NO_BLOOM").is_some() { 0.0 } else { 0.56 },
             dim: 0.0,
             bursts: &bursts,
         };
@@ -460,8 +469,11 @@ impl App {
             let _ = std::fs::create_dir_all(wsm_core::registry::logs_root());
             wsm_core::registry::host_log("_gui", &format!("renderer {} / {} viewport {}x{} scale {}", gfx.info.backend, gfx.info.name, vw, vh, self.scale));
         }
+        let mut presented = false;
         match gfx.render(text, &self.dl, &frame) {
-            Ok(()) => {}
+            Ok(()) => {
+                presented = true;
+            }
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 let sz = window.inner_size();
                 gfx.resize(sz.width, sz.height, self.scale);
@@ -470,6 +482,23 @@ impl App {
                 event_loop.exit();
             }
             Err(_) => {}
+        }
+        if presented {
+            self.frames_presented = self.frames_presented.saturating_add(1);
+        }
+
+        // Reveal the window only once real frames are being presented and the first
+        // service snapshot is available (small timeout fallback so it can never hang).
+        if !self.window_shown && self.screenshot_path.is_none() {
+            let waited = self.start.elapsed().as_millis();
+            let data_ready = self.snapshot_arrived || waited >= 350;
+            let gfx_ready = self.frames_presented >= 2 || waited >= 900;
+            if data_ready && gfx_ready {
+                self.window_shown = true;
+                window.set_visible(true);
+                platform::bring_to_front(&window);
+                window.focus_window();
+            }
         }
         // ---- optional screenshot (used for automated visual verification) ----
         if let Some(path) = self.screenshot_path.clone() {
@@ -495,7 +524,10 @@ impl ApplicationHandler for App {
             .with_inner_size(LogicalSize::new(1480.0, 920.0))
             .with_min_inner_size(LogicalSize::new(1180.0, 720.0))
             .with_decorations(false)
-            .with_resizable(true);
+            .with_resizable(true)
+            // Stay hidden until the first frames are on screen: avoids the white
+            // default window background flashing during GPU / font initialisation.
+            .with_visible(false);
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -648,6 +680,14 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // While the window is still hidden, Windows suppresses WM_PAINT so no
+        // RedrawRequested arrives. Drive the first frames ourselves until the
+        // window has been revealed (or the screenshot has been taken).
+        if self.window.is_some() && !self.window_shown {
+            event_loop.set_control_flow(ControlFlow::Poll);
+            self.draw_frame(event_loop);
+            return;
+        }
         let minimized = self.window.as_ref().and_then(|w| w.is_minimized()).unwrap_or(false);
         if minimized {
             event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_millis(60)));

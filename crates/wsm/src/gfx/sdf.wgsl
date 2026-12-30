@@ -134,7 +134,7 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 
     // ---- rounded box fill + border ----
     let d = sd_round_box(q, h, radius);
-    let aa = 0.85;
+    let aa = 0.7;
     let outer = clamp(0.5 - d / aa, 0.0, 1.0);
     let inner = clamp(0.5 - (d + border_w) / aa, 0.0, 1.0);
 

@@ -43,7 +43,7 @@ fn fs_bright(in: FOut) -> @location(0) vec4<f32> {
     c += textureSample(src, samp, uv + vec2<f32>(o.x, o.y)).rgb;
     c *= 0.25;
     let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let k = max(l - 0.82, 0.0) / max(l, 0.0001);
+    let k = max(l - 0.9, 0.0) / max(l, 0.0001);
     return vec4<f32>(c * k, 1.0);
 }
 

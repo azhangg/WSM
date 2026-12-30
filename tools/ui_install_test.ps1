@@ -15,6 +15,8 @@ public static class W2 {
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
@@ -83,10 +85,11 @@ function WClick([int]$x, [int]$y) { Click ($ox + $x) ($oy + $y) }
 $proc = Start-Process -FilePath $Exe -PassThru
 $hwnd = [IntPtr]::Zero
 for ($i = 0; $i -lt 40; $i++) {
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 400
     $proc.Refresh()
     if ($proc.HasExited) { break }
-    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle; break }
+    $h = [W2]::FindWindowW([NullString]::Value, "WSM // Neon Service Grid")
+    if ($h -ne [IntPtr]::Zero -and [W2]::IsWindowVisible($h)) { $hwnd = $h; break }
 }
 if ($hwnd -eq [IntPtr]::Zero) { Write-Output "window not found"; if (-not $proc.HasExited) { $proc.Kill() }; exit 1 }
 Start-Sleep -Milliseconds 1800

@@ -953,7 +953,10 @@ impl Gfx {
             let lh = (h >> shift).max(1);
             let (tex, view) = create_target(d, lw, lh, HDR_FORMAT, "bloom");
             let (tmp_tex, tmp_view) = create_target(d, lw, lh, HDR_FORMAT, "bloom-tmp");
-            let src_view = if i == 0 { &hdr_view } else { &levels[i - 1].view };
+            // Level 0 is first written by the bright pass, so its horizontal blur
+            // must read level 0 itself (previously it read the raw HDR scene, which
+            // made every bright element bloom regardless of the threshold).
+            let src_view = if i == 0 { &view } else { &levels[i - 1].view };
             let bg_h = tex_bg(d, &self.blur_bgl, &self.sampler, src_view);
             let bg_v = tex_bg(d, &self.blur_bgl, &self.sampler, &tmp_view);
             levels.push(BloomLevel {

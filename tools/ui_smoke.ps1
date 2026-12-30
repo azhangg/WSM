@@ -16,6 +16,7 @@ public static class W {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -97,10 +98,11 @@ function Shot([string]$path) {
 $proc = Start-Process -FilePath $Exe -PassThru
 $hwnd = [IntPtr]::Zero
 for ($i = 0; $i -lt 40; $i++) {
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 400
     $proc.Refresh()
     if ($proc.HasExited) { break }
-    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle; break }
+    $h = [W]::FindWindowW([NullString]::Value, "WSM // Neon Service Grid")
+    if ($h -ne [IntPtr]::Zero -and [W]::IsWindowVisible($h)) { $hwnd = $h; break }
 }
 if ($hwnd -eq [IntPtr]::Zero) { Write-Output "window not found"; if (-not $proc.HasExited) { $proc.Kill() }; exit 1 }
 Start-Sleep -Milliseconds 1500
@@ -122,19 +124,19 @@ Start-Sleep -Milliseconds 700
 Shot (Join-Path $ShotDir "smoke-1-search.png")
 
 # 2. Click the first row in the filtered list.
-Click ($ox + 150) ($oy + 174 + 4 + 31)
+Click ($ox + 150) ($oy + 211)
 Start-Sleep -Milliseconds 1200
 Shot (Join-Path $ShotDir "smoke-2-selected.png")
 
 # 3. Switch to the config tab, edit the args input, press save.
-Click ($ox + 616) ($oy + 221)
+Click ($ox + 616) ($oy + 229)
 Start-Sleep -Milliseconds 500
-Click ($ox + 480) ($oy + 450)
+Click ($ox + 480) ($oy + 458)
 [W]::Key(0x23) # End
 [W]::TypeAscii(" --extra")
 Start-Sleep -Milliseconds 400
 Shot (Join-Path $ShotDir "smoke-3-config-edit.png")
-Click ($ox + 1368) ($oy + 279)   # save button
+Click ($ox + 1368) ($oy + 287)   # save button
 Start-Sleep -Milliseconds 1500
 Shot (Join-Path $ShotDir "smoke-4-saved.png")
 

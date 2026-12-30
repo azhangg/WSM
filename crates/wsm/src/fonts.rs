@@ -329,8 +329,10 @@ impl TextSystem {
     ) -> f32 {
         let px = self.px_size(size);
         let s = self.scale.max(0.01);
-        let baseline = y_top + self.ascent(kind, size);
-        let mut pen = x;
+        // Snap the baseline and every glyph origin to the physical pixel grid so
+        // glyphs are copied 1:1 from the atlas instead of being resampled.
+        let baseline_px = ((y_top + self.ascent(kind, size)) * s).round();
+        let mut pen_px = x * s;
         for ch in text.chars() {
             let ch = if ch == '\t' { ' ' } else { ch };
             if ch == '\n' || ch == '\r' {
@@ -338,21 +340,18 @@ impl TextSystem {
             }
             let g = self.glyph(kind, ch, px);
             if !g.empty {
+                let gx = (pen_px + g.xmin as f32).round();
+                let gy = (baseline_px - g.ymax as f32).round();
                 out.push(crate::gfx::TextInst {
-                    rect: [
-                        pen + g.xmin as f32 / s,
-                        baseline - g.ymax as f32 / s,
-                        g.w as f32 / s,
-                        g.h as f32 / s,
-                    ],
+                    rect: [gx / s, gy / s, g.w as f32 / s, g.h as f32 / s],
                     uv: g.uv,
                     color,
                     clip,
                 });
             }
-            pen += g.advance / s;
+            pen_px += g.advance;
         }
-        pen
+        pen_px / s
     }
 
     /// Upload pending glyph bitmaps to the atlas texture.
