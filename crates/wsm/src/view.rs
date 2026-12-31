@@ -52,6 +52,8 @@ pub enum UiCmd {
     WindowMinimize,
     WindowMaximize,
     WindowClose,
+    /// Open the native executable picker (runs on a worker thread).
+    PickExe,
 }
 
 pub struct ConfirmDraft {
@@ -519,6 +521,8 @@ pub struct View {
     pub cpu_hist_for: Option<String>,
     // modals / toasts
     pub modal: Option<Modal>,
+    /// True while the native executable picker is open on its worker thread.
+    pub file_dialog_open: bool,
     pub toasts: Vec<Toast>,
     // transient commands for the app
     pub cmds: Vec<UiCmd>,
@@ -568,6 +572,7 @@ impl View {
             mem_hist: VecDeque::new(),
             cpu_hist_for: None,
             modal: None,
+            file_dialog_open: false,
             toasts: Vec::new(),
             cmds: Vec::new(),
             glitch: 0.0,
@@ -711,6 +716,22 @@ impl View {
         self.modal = None;
     }
 
+    /// Apply the result of the native executable picker to the install wizard.
+    /// A `None` (cancelled dialog) or a different modal leaves everything untouched.
+    pub fn apply_exe_pick(&mut self, path: Option<std::path::PathBuf>) {
+        if let Some(path) = path {
+            if let Some(Modal::Install(d)) = &mut self.modal {
+                d.exe = path.to_string_lossy().into_owned();
+                if d.dir.trim().is_empty() {
+                    if let Some(parent) = path.parent() {
+                        d.dir = parent.to_string_lossy().into_owned();
+                    }
+                }
+                d.error = None;
+            }
+        }
+    }
+
     pub fn tick(&mut self, dt: f32) {
         self.glitch = (self.glitch - dt * 1.9).max(0.0);
         let k = 1.0 - (-dt * 12.0).exp();
@@ -816,6 +837,51 @@ mod tests {
         // Numeric validation.
         d.throttle = "x".into();
         assert!(d.build_spec().is_err());
+    }
+
+    #[test]
+    fn exe_pick_updates_install_draft_only() {
+        let mut v = View::new(true);
+        // No modal: nothing happens.
+        v.apply_exe_pick(Some(std::path::PathBuf::from("C:\\tools\\app.exe")));
+        assert!(v.modal.is_none());
+        // Install modal: path and (empty) working dir are filled, error cleared.
+        let mut d = InstallDraft::new();
+        d.name = "Demo".into();
+        d.error = Some("旧错误".into());
+        v.modal = Some(Modal::Install(d));
+        v.apply_exe_pick(None);
+        if let Some(Modal::Install(d)) = &v.modal {
+            assert!(d.exe.is_empty());
+            assert!(d.error.is_some());
+        } else {
+            panic!("modal should stay install");
+        }
+        v.apply_exe_pick(Some(std::path::PathBuf::from("C:\\tools\\app.exe")));
+        if let Some(Modal::Install(d)) = &v.modal {
+            assert_eq!(d.exe, "C:\\tools\\app.exe");
+            assert_eq!(d.dir, "C:\\tools");
+            assert!(d.error.is_none());
+        } else {
+            panic!("modal should stay install");
+        }
+        // An existing working directory is preserved.
+        if let Some(Modal::Install(d)) = &mut v.modal {
+            d.dir = "D:\\work".into();
+        }
+        v.apply_exe_pick(Some(std::path::PathBuf::from("D:\\other\\tool.exe")));
+        if let Some(Modal::Install(d)) = &v.modal {
+            assert_eq!(d.exe, "D:\\other\\tool.exe");
+            assert_eq!(d.dir, "D:\\work");
+        } else {
+            panic!("modal should stay install");
+        }
+        // A different modal type is left untouched.
+        let mut detail = ServiceDetail::default();
+        detail.name = "Demo".into();
+        v.modal = Some(Modal::Edit(EditDraft::from_detail(&detail)));
+        v.apply_exe_pick(Some(std::path::PathBuf::from("C:\\tools\\app.exe")));
+        assert!(matches!(v.modal, Some(Modal::Edit(_))));
     }
 
     #[test]

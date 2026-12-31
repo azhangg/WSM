@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -40,12 +40,16 @@ impl UiState {
     }
 }
 
+/// Launch intent: used by CLI shortcuts (`wsm install`, `wsm edit [name]`, ...)
+/// and by the scripted `--demo-*` flags for automated screenshots.
 #[derive(Clone, Debug, Default)]
 pub struct DemoOptions {
     pub select: Option<String>,
     pub tab: Option<usize>,
     pub modal: Option<String>,
     pub log_stream: Option<u8>,
+    /// Fill the install wizard with sample data (screenshots only).
+    pub prefill: bool,
 }
 
 pub struct App {
@@ -77,6 +81,10 @@ pub struct App {
     snapshot_arrived: bool,
     window_shown: bool,
     frames_presented: u32,
+    file_dialog_rx: Option<Receiver<Option<PathBuf>>>,
+    /// Frames during which Esc is ignored after the native file dialog closes, so
+    /// a key press meant for the dialog can never dismiss the install wizard.
+    esc_guard_frames: u32,
 }
 
 impl App {
@@ -113,6 +121,8 @@ impl App {
             snapshot_arrived: false,
             window_shown: false,
             frames_presented: 0,
+            file_dialog_rx: None,
+            esc_guard_frames: 0,
         }
     }
 
@@ -142,6 +152,62 @@ impl App {
             UiCmd::WindowMinimize => window.set_minimized(true),
             UiCmd::WindowMaximize => window.set_maximized(!window.is_maximized()),
             UiCmd::WindowClose => event_loop.exit(),
+            UiCmd::PickExe => self.spawn_file_dialog(),
+        }
+    }
+
+    /// Open the native executable picker on a dedicated STA worker thread. Running
+    /// it off the UI thread keeps our render loop alive and, more importantly,
+    /// stops the dialog's Esc/Enter key presses from reaching this window's input
+    /// queue (which previously closed the install modal).
+    fn spawn_file_dialog(&mut self) {
+        if self.file_dialog_rx.is_some() {
+            return;
+        }
+        let window = self.window.clone();
+        let (tx, rx) = mpsc::channel();
+        self.file_dialog_rx = Some(rx);
+        self.view.file_dialog_open = true;
+        let spawned = std::thread::Builder::new()
+            .name("wsm-filedlg".into())
+            .spawn(move || {
+                let mut dlg = rfd::FileDialog::new()
+                    .set_title("选择要托管的程序")
+                    .add_filter("可执行文件", &["exe", "bat", "cmd", "com"]);
+                if let Some(w) = &window {
+                    dlg = dlg.set_parent(w.as_ref());
+                }
+                let res = dlg.pick_file();
+                let _ = tx.send(res);
+            });
+        if spawned.is_err() {
+            self.file_dialog_rx = None;
+            self.view.file_dialog_open = false;
+            self.view.push_toast(ToastKind::Err, "无法启动文件选择对话框");
+        }
+    }
+
+    fn poll_file_dialog(&mut self) {
+        let Some(rx) = &self.file_dialog_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(res) => {
+                self.file_dialog_rx = None;
+                self.view.file_dialog_open = false;
+                self.esc_guard_frames = 12;
+                let had_path = res.is_some();
+                self.view.apply_exe_pick(res);
+                if had_path {
+                    self.view.glitch = self.view.glitch.max(0.18);
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.file_dialog_rx = None;
+                self.view.file_dialog_open = false;
+                self.esc_guard_frames = 12;
+            }
         }
     }
 
@@ -290,6 +356,10 @@ impl App {
         }
 
         self.pump_backend();
+        self.poll_file_dialog();
+        if !matches!(self.view.modal, Some(Modal::Install(_))) {
+            self.view.file_dialog_open = false;
+        }
 
         // Drop text-input focus that belonged to a modal which has been closed.
         if self.view.modal.is_none() {
@@ -300,48 +370,80 @@ impl App {
             }
         }
 
-        // ---- scripted demo state (used for automated screenshots) ----
+        // ---- launch intent: CLI shortcuts (`wsm install`, `wsm edit [name]`) and
+        // scripted `--demo-*` states for automated screenshots ----
         if self.demo.select.is_some() || self.demo.tab.is_some() || self.demo.modal.is_some() {
-            if self.demo_phase == 0 && self.frame_count >= 10 {
-                self.demo_phase = 1;
-                if let Some(name) = self.demo.select.clone() {
-                    self.view.select(Some(name));
+            if self.demo_phase == 0 && self.frame_count >= 8 {
+                let mut ready = true;
+                let mut desired_select = self.demo.select.clone();
+                if desired_select.is_none() && self.demo.modal.as_deref() == Some("edit") {
+                    // `wsm edit` without a service name edits the first listed service.
+                    if let Some(first) = self.view.visible.first().copied() {
+                        desired_select = Some(self.view.services[first].name.clone());
+                    } else if self.snapshot_arrived {
+                        // Empty service list: nothing to edit.
+                        self.demo_phase = 1;
+                        ready = false;
+                    } else {
+                        ready = false; // wait for the first snapshot
+                    }
                 }
-                if let Some(tab) = self.demo.tab {
-                    self.view.tab = tab.min(2);
-                    self.view.tab_anim = tab.min(2) as f32;
+                if ready {
+                    self.demo_phase = 1;
+                    if let Some(name) = desired_select {
+                        self.view.select(Some(name));
+                    }
+                    if let Some(tab) = self.demo.tab {
+                        self.view.tab = tab.min(2);
+                        self.view.tab_anim = tab.min(2) as f32;
+                    }
+                    if let Some(ls) = self.demo.log_stream {
+                        self.view.log_stream = ls;
+                    }
                 }
-                if let Some(ls) = self.demo.log_stream {
-                    self.view.log_stream = ls;
-                }
-            } else if self.demo_phase == 1 && self.frame_count >= 26 {
-                self.demo_phase = 2;
-                if let Some(tab) = self.demo.tab {
-                    self.view.tab = tab.min(2);
-                    self.view.tab_anim = tab.min(2) as f32;
-                }
+            } else if self.demo_phase == 1 && self.frame_count >= 20 {
+                let mut done = true;
                 match self.demo.modal.as_deref() {
                     Some("install") => {
-                        let mut d = InstallDraft::new();
-                        d.name = "NeonWorker".into();
-                        d.desc = "赛博朋克风后台任务宿主（WSM 托管示例）".into();
-                        d.exe = std::env::current_exe()
-                            .ok()
-                            .and_then(|p| p.parent().map(|d| d.join("wsm-test-child.exe")))
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        d.args = "--spam 500 --stderr".into();
-                        d.dir = std::env::current_exe()
-                            .ok()
-                            .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
-                            .unwrap_or_default();
-                        d.sync_name();
-                        d.step = self.demo.tab.unwrap_or(0).min(2);
+                        let mut d = if self.demo.prefill {
+                            let mut d = InstallDraft::new();
+                            d.name = "NeonWorker".into();
+                            d.desc = "赛博朋克风后台任务宿主（WSM 托管示例）".into();
+                            d.exe = std::env::current_exe()
+                                .ok()
+                                .and_then(|p| p.parent().map(|d| d.join("wsm-test-child.exe")))
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            d.args = "--spam 500 --stderr".into();
+                            d.dir = std::env::current_exe()
+                                .ok()
+                                .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+                                .unwrap_or_default();
+                            d.step = self.demo.tab.unwrap_or(0).min(2);
+                            d.sync_name();
+                            d
+                        } else {
+                            InstallDraft::new()
+                        };
+                        let _ = &mut d;
                         self.view.modal = Some(Modal::Install(d));
                     }
                     Some("edit") => {
-                        if let Some(detail) = &self.view.detail {
-                            self.view.modal = Some(Modal::Edit(EditDraft::from_detail(detail)));
+                        let want = self.view.selected.clone();
+                        let matching = match (&want, &self.view.detail) {
+                            (Some(name), Some(detail)) => &detail.name == name,
+                            _ => false,
+                        };
+                        if matching {
+                            if let Some(detail) = &self.view.detail {
+                                self.view.modal = Some(Modal::Edit(EditDraft::from_detail(detail)));
+                            }
+                        } else {
+                            done = false;
+                        }
+                        if !done && self.frame_count > 200 {
+                            self.view.push_toast(ToastKind::Info, "没有可编辑的服务：列表为空或服务不存在");
+                            done = true;
                         }
                     }
                     Some("confirm") => {
@@ -360,6 +462,9 @@ impl App {
                     }
                     _ => {}
                 }
+                if done {
+                    self.demo_phase = 2;
+                }
             }
         }
 
@@ -369,11 +474,23 @@ impl App {
             self.ui_state.focus = Some("side.search".into());
             self.input.text.clear();
         }
+        if ctrl && self.input.text.to_ascii_lowercase().contains('n') && self.view.modal.is_none() {
+            // Ctrl+N: deploy a new hosted service from anywhere in the app.
+            self.view.modal = Some(Modal::Install(InstallDraft::new()));
+            self.view.glitch = self.view.glitch.max(0.4);
+            self.input.text.clear();
+        }
         if self.input.keys.contains(&UiKey::F5) {
             self.backend.refresh();
         }
         if self.input.keys.contains(&UiKey::Escape) && self.view.modal.is_none() {
             self.ui_state.focus = None;
+        }
+        // While the native picker is open (and briefly after it closes), Escape
+        // belongs to the dialog: never let it dismiss the install wizard.
+        if self.view.file_dialog_open || self.esc_guard_frames > 0 {
+            self.input.keys.retain(|k| *k != UiKey::Escape);
+            self.esc_guard_frames = self.esc_guard_frames.saturating_sub(1);
         }
         self.handle_key_nav();
 

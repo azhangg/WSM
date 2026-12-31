@@ -16,11 +16,46 @@ mod view;
 
 use std::path::PathBuf;
 
+/// Which GUI page (if any) a CLI invocation should open when it is missing its
+/// required arguments, e.g. `wsm install` → deploy wizard, `wsm edit [name]` → edit modal.
+fn cli_gui_intent(args: &[String]) -> Option<app::DemoOptions> {
+    let first = args.first()?.as_str();
+    let mut intent = app::DemoOptions::default();
+    match first {
+        "gui" => Some(intent),
+        "install" if args.len() == 1 => {
+            intent.modal = Some("install".into());
+            Some(intent)
+        }
+        "edit" if args.len() == 1 => {
+            intent.modal = Some("edit".into());
+            Some(intent)
+        }
+        // `wsm edit <service>` (no further options) opens the edit dialog for it.
+        "edit" if args.len() == 2 && !args[1].starts_with("--") => {
+            intent.modal = Some("edit".into());
+            intent.select = Some(args[1].clone());
+            Some(intent)
+        }
+        // Commands that need a service name (or other parameters): with no
+        // arguments at all, just open the main GUI window.
+        "status" | "config" | "start" | "stop" | "restart" | "pause" | "continue"
+        | "resume" | "remove" | "uninstall" | "delete" | "tail" | "set"
+            if args.len() == 1 =>
+        {
+            Some(intent)
+        }
+        _ => None,
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    // CLI mode (anything that is not a GUI flag), plus --help / --version.
-    if !args.is_empty() && !args[0].starts_with("--") {
+    // Commands without their required parameters open the matching GUI page.
+    let launch_intent = cli_gui_intent(&args);
+    // CLI mode (anything else that is not a GUI flag), plus --help / --version.
+    if launch_intent.is_none() && !args.is_empty() && !args[0].starts_with("--") {
         platform::attach_parent_console();
         let code = wsm_core::cli::run_cli(&args);
         std::process::exit(code);
@@ -35,7 +70,7 @@ fn main() {
 
     // GUI mode.
     let mut screenshot: Option<PathBuf> = None;
-    let mut demo = app::DemoOptions::default();
+    let mut demo = launch_intent.unwrap_or_default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -53,6 +88,7 @@ fn main() {
             }
             "--demo-modal" => {
                 demo.modal = args.get(i + 1).cloned();
+                demo.prefill = true;
                 i += 2;
             }
             "--demo-logstream" => {

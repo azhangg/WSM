@@ -34,6 +34,13 @@ fn usage() {
            stop-console, stop-window, stop-thread, stop-terminate (on/off)
   wsm tail <服务名> [stdout|stderr|host] [行数]
   wsm version
+  wsm gui                                打开图形界面主窗口
+
+图形界面快捷入口（以下命令不带参数时不会报错，而是直接打开对应界面）:
+  wsm install                            打开「部署宿主服务」向导
+  wsm edit [服务名]                      打开「编辑基础属性」弹窗（不指定服务名则编辑列表首个服务）
+  wsm status|config|start|stop|restart|remove|tail|set
+                                         打开图形界面主窗口
 "#
     );
 }

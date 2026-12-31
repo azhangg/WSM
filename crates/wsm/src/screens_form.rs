@@ -434,21 +434,19 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
             if ui.text_input("ins:exe", &mut d.exe, Rect::new(c0, y + 18.0, exe_w, 36.0), InputOpts { placeholder: "C:\\path\\to\\app.exe", mono: true, ..Default::default() }) {
                 d.error = None;
             }
-            if ui.button("ins:browse", Rect::new(c0 + pw - 100.0, y + 18.0, 100.0, 36.0), "浏览…", "", BtnKind::Ghost, true) {
-                if let Some(p) = rfd::FileDialog::new()
-                    .set_title("选择要托管的程序")
-                    .add_filter("可执行文件", &["exe", "bat", "cmd", "com"])
-                    .pick_file()
-                {
-                    d.exe = p.to_string_lossy().into_owned();
-                    if d.dir.trim().is_empty() {
-                        if let Some(parent) = p.parent() {
-                            d.dir = parent.to_string_lossy().into_owned();
-                        }
-                    }
-                    d.error = None;
-                    v.cmds.push(UiCmd::Glitch(0.2));
-                }
+            // The native picker runs on a worker thread (see App::handle_cmd), so
+            // its own Esc/Enter key handling can never reach this modal.
+            let picking = v.file_dialog_open;
+            if ui.button(
+                "ins:browse",
+                Rect::new(c0 + pw - 100.0, y + 18.0, 100.0, 36.0),
+                if picking { "选择中…" } else { "浏览…" },
+                "",
+                BtnKind::Ghost,
+                !picking,
+            ) && !picking
+            {
+                v.cmds.push(UiCmd::PickExe);
             }
             y += 62.0;
             if field(ui, "ins:args", "程序参数", &mut d.args, c0, y, pw, "命令行参数，可留空", true) {

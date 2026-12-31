@@ -227,8 +227,17 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     ui.rect(Rect::new(x, y, w, 1.0), alpha(CYAN, 0.16), 0.0);
     y += 10.0;
 
-    // List viewport.
-    let list = Rect::new(r.x + 6.0, y, r.w - 12.0, r.bottom() - y - 8.0);
+    // Pinned "deploy" entry at the bottom of the sidebar: always reachable, no
+    // matter which service is selected or which filter is active.
+    let deploy_h = 46.0;
+    let deploy_btn = Rect::new(x, r.bottom() - 12.0 - deploy_h, w, deploy_h);
+    if ui.button("side:deploy", deploy_btn, "＋ 部署新服务", "DEPLOY HOSTED SERVICE", BtnKind::Primary, true) {
+        v.modal = Some(Modal::Install(InstallDraft::new()));
+        v.cmds.push(UiCmd::Glitch(0.5));
+    }
+
+    // List viewport (leaves room for the pinned deploy button).
+    let list = Rect::new(r.x + 6.0, y, r.w - 12.0, (deploy_btn.y - 10.0) - y);
     if list.h < 40.0 {
         return;
     }
