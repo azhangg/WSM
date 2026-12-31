@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::fonts::{FontKind, TextSystem};
 use crate::gfx::{
     DrawList, SdfInst, SDF_FLAG_ARC, SDF_FLAG_GLOW_BOX, SDF_FLAG_GLOW_RADIAL,
-    SDF_FLAG_GRAD_H, SDF_FLAG_GRAD_V,
+    SDF_FLAG_GRAD_H, SDF_FLAG_GRAD_V, SDF_FLAG_ROT_BOX,
 };
 use crate::theme::*;
 
@@ -362,9 +362,17 @@ impl<'a> Ui<'a> {
 
     /// Rotated rounded bar: center (cx, cy), length, thickness, angle in radians.
     pub fn line_rot(&mut self, cx: f32, cy: f32, len: f32, thick: f32, rot: f32, color: C) {
-        let r = Rect::new(cx - len * 0.5, cy - thick * 0.5, len, thick);
-        let mut i = Self::base_inst(r, color, thick * 0.5, 0);
-        i.params2[0] = rot;
+        // The quad must cover the rotated bar's axis-aligned bounding box; the
+        // real half extents are passed in params2.yz for the SDF test.
+        let c = rot.cos().abs();
+        let s = rot.sin().abs();
+        let hw = len * 0.5;
+        let hh = thick * 0.5;
+        let ex = hw * c + hh * s;
+        let ey = hw * s + hh * c;
+        let r = Rect::new(cx - ex, cy - ey, ex * 2.0, ey * 2.0);
+        let mut i = Self::base_inst(r, color, thick * 0.5, SDF_FLAG_ROT_BOX);
+        i.params2 = [rot, hw, hh, 1.0];
         self.push_sdf(i);
     }
 
@@ -581,11 +589,14 @@ impl<'a> Ui<'a> {
         let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
         let cx = r.cx();
         let cy = r.cy();
+        let inner = r.inset(4.0, 3.0);
         if hov > 0.02 {
             let acc = if kind == 2 { RED } else { CYAN };
-            self.rect(r, alpha(acc, 0.14 * hov), 0.0);
+            let fill = if kind == 2 { 0.2 } else { 0.14 };
+            self.rect(inner, alpha(acc, fill * hov), 6.0);
+            self.rect_border(inner, [0.0; 4], alpha(acc, 0.55 * hov), 1.0, 6.0);
             if kind == 2 {
-                self.glow_box(r, alpha(RED, 0.4), 10.0, 0.35 * hov, 0.0);
+                self.glow_box(inner, alpha(RED, 0.45), 9.0, 0.32 * hov, 6.0);
             }
         }
         let col = if kind == 2 {
@@ -594,12 +605,12 @@ impl<'a> Ui<'a> {
             mix(TEXT_DIM, CYAN_SOFT, hov)
         };
         match kind {
-            0 => self.line(cx - 6.0, cy, cx + 6.0, cy, 1.5, col),
+            0 => self.line(cx - 6.0, cy, cx + 6.0, cy, 1.6, col),
             1 => self.rect_border(Rect::new(cx - 5.5, cy - 5.5, 11.0, 11.0), [0.0; 4], col, 1.5, 1.0),
             _ => {
-                let d = 4.6;
-                self.line_rot(cx, cy, d * 2.0, 1.6, 0.7853982, col);
-                self.line_rot(cx, cy, d * 2.0, 1.6, -0.7853982, col);
+                let d = 5.0;
+                self.line_rot(cx, cy, d * 2.0, 1.7, 0.7853982, col);
+                self.line_rot(cx, cy, d * 2.0, 1.7, -0.7853982, col);
             }
         }
         hovered && self.input.clicked

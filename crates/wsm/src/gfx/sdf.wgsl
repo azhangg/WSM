@@ -82,7 +82,12 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let flags = u32(in.params.w + 0.5);
     let r = in.rect;
     let center = r.xy + r.zw * 0.5;
-    let h = r.zw * 0.5;
+    // Rotated primitives (flag 32) pass their unrotated half extents in
+    // params2.yz while `rect` is the expanded axis-aligned bounding box.
+    var h = r.zw * 0.5;
+    if ((flags & 32u) != 0u) {
+        h = in.params2.yz;
+    }
     let radius = in.params.x;
     let border_w = in.params.y;
     let glow_r = in.params.z;

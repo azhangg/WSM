@@ -567,7 +567,12 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
         close = true;
     }
     // step dots right side hint
-    ui.text_right(panel.right() - 28.0 - (if d.step == 2 { 200.0 } else { 160.0 }) - 14.0, fy + 16.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.9), &format!("STEP {}/3", d.step + 1));
+    let hint_offset = match d.step {
+        0 => 160.0,
+        1 => 160.0 + 8.0 + 100.0,
+        _ => 200.0,
+    };
+    ui.text_right(panel.right() - 28.0 - hint_offset - 14.0, fy + 16.0, FontKind::Mono, 10.5, alpha(TEXT_FAINT, 0.9), &format!("STEP {}/3", d.step + 1));
 
     if d.step < 2 {
         if d.step > 0 {

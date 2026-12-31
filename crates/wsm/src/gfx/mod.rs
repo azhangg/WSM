@@ -15,6 +15,9 @@ pub const SDF_FLAG_GRAD_H: u32 = 2;
 pub const SDF_FLAG_ARC: u32 = 4;
 pub const SDF_FLAG_GLOW_BOX: u32 = 8;
 pub const SDF_FLAG_GLOW_RADIAL: u32 = 16;
+/// Rotated box: `rect` is the axis-aligned bounding box, the real half extents
+/// are passed in params2.yz (used by rotated lines / icons).
+pub const SDF_FLAG_ROT_BOX: u32 = 32;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug, Default)]
