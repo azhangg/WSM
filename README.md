@@ -1,5 +1,7 @@
 # WSM // NEON SERVICE GRID
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > 赛博朋克风格的 Windows 服务管理器 —— 用 Rust 从零直绘 GPU 界面（winit + wgpu/DX12 + 自研 SDF / Compute 粒子 / HDR Bloom 管线），
 > 服务管理能力对标 [NSSM](https://nssm.cc/)：把任意可执行文件包装成 Windows 服务，并提供崩溃自动重启、退出节流、日志重定向与轮转、停止序列、环境变量、优先级/亲和性、钩子等完整宿主能力。
 
@@ -234,12 +236,20 @@ powershell -File tools\ui_install_test.ps1
 
 ---
 
-## 字体与许可
+## 许可
+
+### 程序源码
+
+本项目源码采用 **MIT License** 发布，详见 [`LICENSE`](LICENSE)。
+
+Copyright (c) 2026 azhangg
+
+在 MIT 许可下，你可以自由使用、复制、修改、合并、发布、分发、再许可及销售本软件副本，但需在副本中保留版权声明与许可声明；软件按“现状”提供，不附带任何明示或暗示的担保。
+
+### 字体
 
 - `assets/fonts/Audiowide-Regular.ttf` — © Astigmatic，SIL OFL 1.1（`OFL-Audiowide.txt`）
 - `assets/fonts/Rajdhani-*.ttf` — © Indian Type Foundry，SIL OFL 1.1（`OFL-Rajdhani.txt`）
 - `assets/fonts/ShareTechMono-Regular.ttf` — © Carrois Type Design，SIL OFL 1.1（`OFL-ShareTechMono.txt`）
 - `assets/fonts/Michroma-Regular.ttf` — © Vernon Adams，SIL OFL 1.1（`OFL-Michroma.txt`）
 - 中文使用系统自带的微软雅黑（`C:\Windows\Fonts\msyh.ttc` / `msyhbd.ttc`），不随程序分发。
-
-程序源码可自由使用与修改。

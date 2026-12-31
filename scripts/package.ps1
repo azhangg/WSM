@@ -21,6 +21,7 @@ Copy-Item (Join-Path $rel "wsm-test-child.exe") (Join-Path $dist "samples\wsm-te
 New-Item -ItemType Directory -Path (Join-Path $dist "assets\fonts") -Force | Out-Null
 Copy-Item (Join-Path $root "assets\fonts\*") (Join-Path $dist "assets\fonts") -Force
 Copy-Item (Join-Path $root "README.md") $dist -Force
+Copy-Item (Join-Path $root "LICENSE") $dist -Force
 if (Test-Path (Join-Path $root "docs")) {
     Copy-Item (Join-Path $root "docs") (Join-Path $dist "docs") -Recurse -Force
 }
