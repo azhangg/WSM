@@ -143,7 +143,10 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
 
     // ================= 1. PROCESS =================
     {
-        let h = 290.0;
+        // Dynamic height: 3 fixed rows + the environment variable editor.
+        let env_y = y + 46.0 + 60.0 * 3.0;
+        let env_h = 118.0;
+        let h = (env_y - y) + 24.0 + env_h + 14.0;
         ui.panel(Rect::new(x, y, w, h), CYAN);
         ui.section_title(c0, y + 14.0, CYAN, "启动", "PROCESS");
         let fy = y + 46.0;
@@ -170,8 +173,17 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
         if field(ui, "cfg:affinity", "CPU 亲和掩码（十六进制，留空 = 全部处理器）", &mut form.affinity, c1, fy3, col_w, "例如 F 或 3", true) {
             dirty = true;
         }
-        let fy4 = fy3 + 60.0;
-        if field(ui, "cfg:env", "附加环境变量（KEY=VALUE，多组用 ; 分隔）", &mut form.env_text, c0, fy4, full_w, "HTTP_PROXY=http://127.0.0.1:7890;MODE=prod", true) {
+        // Environment variables: multi-line editor, one KEY=VALUE per line.
+        label_of(ui, c0, env_y, "附加环境变量（每行一个，格式 KEY=VALUE；以 # 开头的行为注释）");
+        if ui.text_area(
+            "cfg:env",
+            &mut form.env_text,
+            Rect::new(c0, env_y + 22.0, full_w, env_h),
+            TextAreaOpts {
+                placeholder: "HTTP_PROXY=http://127.0.0.1:7890\nMODE=prod\n# 以 # 开头的行为注释，空行会被忽略",
+                mono: true,
+            },
+        ) {
             dirty = true;
         }
         y += h + 14.0;
@@ -179,7 +191,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
 
     // ================= 2. EXIT POLICY =================
     {
-        let h = 224.0;
+        let h = 290.0;
         ui.panel(Rect::new(x, y, w, h), MAGENTA);
         ui.section_title(c0, y + 14.0, MAGENTA, "退出与重启", "EXIT POLICY");
         let fy = y + 46.0;
@@ -205,11 +217,40 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
         if field(ui, "cfg:throttle", "节流窗口（毫秒）：进程运行不足该时长即退出视为异常退出", &mut form.throttle, c0, fy2, col_w, "1500", true) {
             dirty = true;
         }
-        if field(ui, "cfg:restart_delay", "重启延迟（毫秒）：异常退出后等待多久再重启", &mut form.restart_delay, c1, fy2, col_w, "1500", true) {
+        if field(ui, "cfg:restart_delay", "初始重启延迟（毫秒）：退避起点；关闭退避时为快速退出的固定延迟", &mut form.restart_delay, c1, fy2, col_w, "1500", true) {
             dirty = true;
         }
         let fy3 = fy2 + 60.0;
         if field(ui, "cfg:exit_overrides", "按退出码覆盖（退出码=restart|ignore|exit，多组用 ; 分隔）", &mut form.exit_overrides, c0, fy3, full_w, "3=exit;1=ignore", true) {
+            dirty = true;
+        }
+        // ---- exponential backoff for abnormal exits ----
+        let fy4 = fy3 + 60.0;
+        if ui.checkbox("cfg:backoff", c0 + 2.0, fy4 + 26.0, &mut form.backoff, "启用指数退避（异常退出按倍率递增延迟）") {
+            dirty = true;
+        }
+        let fx = c0 + 330.0;
+        let fw = 120.0;
+        label_of(ui, fx, fy4, "退避倍率");
+        let factor_labels = ["×2", "×3", "×4", "×5", "×6", "×7", "×8", "×9", "×10"];
+        let cur_factor = form.backoff_factor.clamp(2, 10);
+        let dirf = ui.stepper(
+            "cfg:backoff_factor",
+            Rect::new(fx, fy4 + 18.0, fw, 36.0),
+            factor_labels[(cur_factor - 2) as usize],
+            true,
+        );
+        if dirf != 0 {
+            let idx = (cur_factor - 2) as i32;
+            form.backoff_factor = ((idx + dirf).rem_euclid(9) + 2) as u32;
+            dirty = true;
+        }
+        let rem_x = fx + fw + 16.0;
+        let rem_w = ((c0 + full_w - rem_x - 16.0) / 2.0).floor();
+        if field(ui, "cfg:backoff_max", "退避上限（毫秒）", &mut form.backoff_max, rem_x, fy4, rem_w, "60000", true) {
+            dirty = true;
+        }
+        if field(ui, "cfg:backoff_reset", "稳定重置（秒）：连续运行超过该时长计数清零", &mut form.backoff_reset, rem_x + rem_w + 16.0, fy4, rem_w, "60", true) {
             dirty = true;
         }
         y += h + 14.0;
@@ -369,7 +410,7 @@ fn modal_header(ui: &mut Ui<'_>, panel: Rect, accent: C, title: &str, sub: &str)
 // Install wizard
 // ---------------------------------------------------------------------------
 fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
-    let panel = modal_panel(ui, 900.0, 650.0);
+    let panel = modal_panel(ui, 920.0, 760.0);
     if ui.input.keys.contains(&Key::Escape) && !d.busy {
         return true;
     }
@@ -380,7 +421,7 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
     let pw = panel.w - 56.0;
 
     // ---- step indicator ----
-    let steps = [("01", "程序与身份"), ("02", "退出与日志"), ("03", "确认部署")];
+    let steps = [("01", "程序与身份"), ("02", "退出、退避与日志"), ("03", "确认部署")];
     let stp_w = pw / 3.0;
     for (i, (num, label)) in steps.iter().enumerate() {
         let sx = px + i as f32 * stp_w;
@@ -480,53 +521,95 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
         }
         1 => {
             let mut y = content_top + 2.0;
+            // ---- exit action + exponential backoff ----
+            if ui.checkbox("ins:backoff", c0 + 2.0, y + 10.0, &mut d.backoff, "启用指数退避（异常退出按倍率递增延迟，稳定运行后重置）") {
+                d.error = None;
+            }
+            y += 32.0;
             label_of(ui, c0, y, "默认退出动作");
-            ui.segmented(
+            let mut ex = d.exit_default;
+            if ui.segmented(
                 "ins:exit",
-                Rect::new(c0, y + 18.0, pw.min(640.0), 36.0),
-                &[(ExitAction::Restart, "重启 RESTART（推荐）"), (ExitAction::Ignore, "忽略 IGNORE"), (ExitAction::Exit, "退出 EXIT")],
-                &mut d.exit_default,
+                Rect::new(c0, y + 18.0, col_w, 36.0),
+                &[(ExitAction::Restart, "重启 RESTART"), (ExitAction::Ignore, "忽略 IGNORE"), (ExitAction::Exit, "退出 EXIT")],
+                &mut ex,
+            ) {
+                d.exit_default = ex;
+                d.error = None;
+            }
+            label_of(ui, c1, y, "退避倍率（连续异常退出时每次乘以该倍数）");
+            let factor_labels = ["×2", "×3", "×4", "×5", "×6", "×7", "×8", "×9", "×10"];
+            let cur_factor = d.backoff_factor.clamp(2, 10);
+            let dirf = ui.stepper(
+                "ins:backoff_factor",
+                Rect::new(c1, y + 18.0, 200.0, 36.0),
+                factor_labels[(cur_factor - 2) as usize],
+                true,
             );
-            y += 62.0;
-            if field(ui, "ins:throttle", "节流窗口（毫秒）", &mut d.throttle, c0, y, col_w, "1500", true) {
+            if dirf != 0 {
+                let idx = (cur_factor - 2) as i32;
+                d.backoff_factor = ((idx + dirf).rem_euclid(9) + 2) as u32;
                 d.error = None;
             }
-            if field(ui, "ins:delay", "重启延迟（毫秒）", &mut d.restart_delay, c1, y, col_w, "1500", true) {
+            y += 62.0;
+            if field(ui, "ins:throttle", "节流窗口（毫秒）：运行不足该时长退出视为异常", &mut d.throttle, c0, y, col_w, "1500", true) {
                 d.error = None;
             }
-            y += 64.0;
-            label_of(ui, c0, y, "STDOUT 日志路径");
-            if ui.text_input("ins:stdout", &mut d.stdout, Rect::new(c0, y + 18.0, pw, 36.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stdout.log", mono: true, ..Default::default() }) {
+            if field(ui, "ins:delay", "初始重启延迟（毫秒）：退避起点", &mut d.restart_delay, c1, y, col_w, "1500", true) {
+                d.error = None;
+            }
+            y += 60.0;
+            if field(ui, "ins:bmax", "退避上限（毫秒）", &mut d.backoff_max, c0, y, col_w, "60000", true) {
+                d.error = None;
+            }
+            if field(ui, "ins:breset", "稳定重置（秒）：连续运行超过后计数清零", &mut d.backoff_reset, c1, y, col_w, "60", true) {
+                d.error = None;
+            }
+            y += 60.0;
+            // ---- logs ----
+            label_of(ui, c0, y, "STDOUT 日志路径（留空 = 丢弃输出）");
+            if ui.text_input("ins:stdout", &mut d.stdout, Rect::new(c0, y + 18.0, col_w, 36.0), InputOpts { placeholder: "stdout.log 路径", mono: true, ..Default::default() }) {
                 d.paths_dirty = true;
             }
-            y += 62.0;
-            label_of(ui, c0, y, "STDERR 日志路径");
-            if ui.text_input("ins:stderr", &mut d.stderr, Rect::new(c0, y + 18.0, pw, 36.0), InputOpts { placeholder: "C:\\ProgramData\\WSM\\logs\\<svc>\\stderr.log", mono: true, ..Default::default() }) {
+            label_of(ui, c1, y, "STDERR 日志路径（留空 = 丢弃输出）");
+            if ui.text_input("ins:stderr", &mut d.stderr, Rect::new(c1, y + 18.0, col_w, 36.0), InputOpts { placeholder: "stderr.log 路径", mono: true, ..Default::default() }) {
                 d.paths_dirty = true;
             }
-            y += 62.0;
+            y += 60.0;
             let mut bx = c0 + 2.0;
-            if ui.checkbox("ins:rotate", bx, y + 10.0, &mut d.rotate, "启用日志轮转") {
+            if ui.checkbox("ins:rotate", bx, y + 12.0, &mut d.rotate, "启用日志轮转") {
                 d.error = None;
             }
             bx += 150.0;
-            if ui.checkbox("ins:online", bx, y + 10.0, &mut d.rotate_online, "在线轮转") {
+            if ui.checkbox("ins:online", bx, y + 12.0, &mut d.rotate_online, "在线轮转") {
                 d.error = None;
             }
-            bx += 130.0;
-            if ui.checkbox("ins:ts", bx, y + 10.0, &mut d.timestamps, "每行添加时间戳") {
+            bx += 126.0;
+            if ui.checkbox("ins:ts", bx, y + 12.0, &mut d.timestamps, "每行添加时间戳") {
                 d.error = None;
             }
-            bx += 190.0;
-            ui.checkbox("ins:startnow", bx, y + 10.0, &mut d.start_now, "安装完成后立即启动服务");
-            y += 38.0;
-            if d.rotate {
-                if field(ui, "ins:rotmb", "单个日志上限（MB）", &mut d.rotate_mb, c0, y, col_w, "4", true) {
-                    d.error = None;
-                }
-                if field(ui, "ins:rotkeep", "保留历史份数", &mut d.rotate_keep, c1, y, col_w, "5", true) {
-                    d.error = None;
-                }
+            bx += 180.0;
+            ui.checkbox("ins:startnow", bx, y + 12.0, &mut d.start_now, "安装完成后立即启动");
+            y += 34.0;
+            if field(ui, "ins:rotmb", "单个日志上限（MB）", &mut d.rotate_mb, c0, y, col_w, "4", true) {
+                d.error = None;
+            }
+            if field(ui, "ins:rotkeep", "保留历史份数", &mut d.rotate_keep, c1, y, col_w, "5", true) {
+                d.error = None;
+            }
+            y += 60.0;
+            // ---- environment variables: multi-line editor, one KEY=VALUE per line ----
+            label_of(ui, c0, y, "附加环境变量（每行一个，格式 KEY=VALUE；以 # 开头的行为注释）");
+            if ui.text_area(
+                "ins:env",
+                &mut d.env_text,
+                Rect::new(c0, y + 22.0, pw, 104.0),
+                TextAreaOpts {
+                    placeholder: "HTTP_PROXY=http://127.0.0.1:7890\nMODE=prod\n# 以 # 开头的行为注释，空行会被忽略",
+                    mono: true,
+                },
+            ) {
+                d.error = None;
             }
         }
         _ => {
@@ -542,7 +625,29 @@ fn draw_install(ui: &mut Ui<'_>, v: &mut View, d: &mut InstallDraft) -> bool {
                 ("工作目录", if d.dir.trim().is_empty() { "（程序所在目录）".into() } else { d.dir.trim().to_string() }),
                 ("启动类型", format!("{}{}", d.start_kind.label(), if d.delayed && d.start_kind == StartKind::Auto { " + 延迟自动" } else { "" })),
                 ("运行账户", if d.account_custom { d.account.trim().to_string() } else { "LocalSystem".into() }),
-                ("退出策略", format!("{} · 节流 {}ms · 重启延迟 {}ms", d.exit_default.label(), d.throttle.trim(), d.restart_delay.trim())),
+                ("退出策略", format!("{} · 节流 {}ms · 初始 {}ms", d.exit_default.label(), d.throttle.trim(), d.restart_delay.trim())),
+                (
+                    "退避策略",
+                    if d.backoff {
+                        format!(
+                            "开启 · ×{} · 上限 {}ms · 稳定 {}s 后重置",
+                            d.backoff_factor.clamp(2, 10),
+                            d.backoff_max.trim(),
+                            d.backoff_reset.trim()
+                        )
+                    } else {
+                        "关闭（快速退出按初始延迟固定等待）".to_string()
+                    },
+                ),
+                ("环境变量", {
+                    let items: Vec<&str> = d
+                        .env_text
+                        .lines()
+                        .map(|l| l.trim())
+                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                        .collect();
+                    if items.is_empty() { "（无）".to_string() } else { items.join("  ") }
+                }),
                 ("日志", format!("轮转 {}MB × {} · {} · {}", d.rotate_mb.trim(), d.rotate_keep.trim(), if d.rotate { "开" } else { "关" }, d.stdout.trim())),
                 ("安装后", if d.start_now { "立即启动并进入宿主守护".into() } else { "保持停止状态".into() }),
             ];

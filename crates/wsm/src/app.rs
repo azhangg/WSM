@@ -355,6 +355,11 @@ impl App {
             self.fps = self.fps * 0.93 + (1.0 / dt) * 0.07;
         }
 
+        // Keep the UI input snapshot's modifier flags in sync with the real
+        // modifier state (used by text inputs / text areas for Ctrl+A/C/V and
+        // Shift+selection).
+        self.input.ctrl = self.mods.control_key();
+        self.input.shift = self.mods.shift_key();
         self.pump_backend();
         self.poll_file_dialog();
         if !matches!(self.view.modal, Some(Modal::Install(_))) {

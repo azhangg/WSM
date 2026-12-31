@@ -106,30 +106,30 @@ Start-Sleep -Milliseconds 700
 Shot (Join-Path $ShotDir "install-0.png")
 
 # 2. Service name field.
-WClick 420 293
+WClick 408 240
 [W2]::Key(0x10)   # toggle IME to English
 Start-Sleep -Milliseconds 250
 [W2]::TypeAscii("WsmNeonDemo")
 Start-Sleep -Milliseconds 500
 Shot (Join-Path $ShotDir "install-1a-name.png")
 # 3. Executable path (row 3 of step 1: y = 400..434).
-WClick 480 417
+WClick 478 364
 [W2]::TypeAscii($Target)
 Start-Sleep -Milliseconds 300
 # 4. Arguments (row 4: y = 462..496).
-WClick 480 479
+WClick 478 426
 [W2]::TypeAscii(" --spam 500")
 Start-Sleep -Milliseconds 400
 Shot (Join-Path $ShotDir "install-1-filled.png")
 
 # 5. Next -> step 2, Next -> step 3, Deploy.
-WClick 1082 765
+WClick 1092 820
 Start-Sleep -Milliseconds 600
 Shot (Join-Path $ShotDir "install-2.png")
-WClick 1082 765
+WClick 1092 820
 Start-Sleep -Milliseconds 600
 Shot (Join-Path $ShotDir "install-3.png")
-WClick 1062 765
+WClick 1072 820
 Start-Sleep -Milliseconds 3500
 Shot (Join-Path $ShotDir "install-4-result.png")
 

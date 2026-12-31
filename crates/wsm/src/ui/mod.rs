@@ -120,7 +120,27 @@ pub struct EditState {
     pub caret: usize,
     pub sel: Option<usize>,
     pub scroll: f32,
+    pub scroll_y: f32,
     pub blink: f32,
+}
+
+fn byte_of_char(s: &str, char_idx: usize) -> usize {
+    s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
+}
+
+#[derive(Clone, Copy)]
+pub struct TextAreaOpts {
+    pub placeholder: &'static str,
+    pub mono: bool,
+}
+
+impl Default for TextAreaOpts {
+    fn default() -> Self {
+        Self {
+            placeholder: "",
+            mono: false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -963,6 +983,355 @@ impl<'a> Ui<'a> {
         }
         self.pop_clip();
 
+        changed
+    }
+
+    /// Multi-line text editor (Enter inserts a newline, Up/Down move between
+    /// lines, the view scrolls vertically to follow the caret). Returns true when
+    /// the value changed.
+    pub fn text_area(&mut self, id: &str, value: &mut String, r: Rect, opts: TextAreaOpts) -> bool {
+        let hovered = self.hovered(r);
+        let focused = self.focus.as_deref() == Some(id);
+        let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
+        let mut changed = false;
+        let size = 13.5f32;
+        let kind = if opts.mono { FontKind::Mono } else { FontKind::Body };
+        let line_h = 20.0f32;
+        let pad_x = 11.0f32;
+        let pad_y = 7.0f32;
+        let view_h = (r.h - pad_y * 2.0).max(line_h);
+
+        let build_lines = |value: &str| -> (Vec<char>, Vec<(usize, usize)>) {
+            let chars: Vec<char> = value.chars().collect();
+            let mut lines = Vec::new();
+            let mut start = 0usize;
+            for (i, ch) in chars.iter().enumerate() {
+                if *ch == '\n' {
+                    lines.push((start, i));
+                    start = i + 1;
+                }
+            }
+            lines.push((start, chars.len()));
+            (chars, lines)
+        };
+
+        // ---- click handling ----
+        if hovered && self.input.clicked {
+            let (chars, lines) = build_lines(value);
+            let tx = r.x + pad_x;
+            let prev_scroll = if focused { self.edits.get(id).map(|s| s.scroll_y).unwrap_or(0.0) } else { 0.0 };
+            let ty = r.y + pad_y - prev_scroll;
+            let rel_y = self.input.mouse.1 - ty;
+            let li = ((rel_y / line_h).floor().max(0.0) as usize).min(lines.len() - 1);
+            let (a, b) = lines[li];
+            let mut col = 0usize;
+            let mut acc = 0.0f32;
+            for i in a..b {
+                let cw = self.measure(kind, size, &chars[i].to_string());
+                if self.input.mouse.0 >= tx + acc + cw * 0.5 {
+                    col = i - a + 1;
+                }
+                acc += cw;
+            }
+            let caret = (a + col).min(b);
+            if !focused {
+                *self.focus = Some(id.to_string());
+            }
+            let st = self.edits.entry(id.to_string()).or_default();
+            st.caret = caret;
+            st.sel = None;
+            st.blink = 0.0;
+            self.focus_clicked = true;
+        }
+
+        // ---- keyboard handling ----
+        if focused && self.input_enabled {
+            let (chars, lines) = build_lines(value);
+            let total = chars.len();
+            let st = self.edits.entry(id.to_string()).or_default();
+            let mut caret = st.caret.min(total);
+            let mut sel = st.sel.map(|s| s.min(total));
+            let mut blink_reset = false;
+            let sel_range = |caret: usize, sel: Option<usize>| -> Option<(usize, usize)> {
+                sel.and_then(|a| if a != caret { Some((a.min(caret), a.max(caret))) } else { None })
+            };
+            let delete_range = |value: &mut String, a: usize, b: usize| {
+                let ba = byte_of_char(value, a);
+                let bb = byte_of_char(value, b);
+                value.replace_range(ba..bb, "");
+            };
+            let mut cur_line = 0usize;
+            for (i, (a, b)) in lines.iter().enumerate() {
+                if caret >= *a && caret <= *b {
+                    cur_line = i;
+                    break;
+                }
+                cur_line = i;
+            }
+            for k in &self.input.keys {
+                match k {
+                    Key::Left => {
+                        if let Some((a, _)) = sel_range(caret, sel) {
+                            caret = a;
+                        } else if caret > 0 {
+                            caret -= 1;
+                        }
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::Right => {
+                        if let Some((_, b)) = sel_range(caret, sel) {
+                            caret = b;
+                        } else if caret < total {
+                            caret += 1;
+                        }
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::Up => {
+                        if cur_line > 0 {
+                            let col = caret.saturating_sub(lines[cur_line].0);
+                            let (a, b) = lines[cur_line - 1];
+                            caret = (a + col).min(b);
+                            cur_line -= 1;
+                        }
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::Down => {
+                        if cur_line + 1 < lines.len() {
+                            let col = caret.saturating_sub(lines[cur_line].0);
+                            let (a, b) = lines[cur_line + 1];
+                            caret = (a + col).min(b);
+                            cur_line += 1;
+                        }
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::Home => {
+                        caret = lines[cur_line].0;
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::End => {
+                        caret = lines[cur_line].1;
+                        sel = None;
+                        blink_reset = true;
+                    }
+                    Key::Enter => {
+                        let (a, b) = sel_range(caret, sel).unwrap_or((caret, caret));
+                        let ba = byte_of_char(value, a);
+                        let bb = byte_of_char(value, b);
+                        value.replace_range(ba..bb, "\n");
+                        caret = a + 1;
+                        sel = None;
+                        changed = true;
+                        blink_reset = true;
+                    }
+                    Key::Backspace => {
+                        if let Some((a, b)) = sel_range(caret, sel) {
+                            delete_range(value, a, b);
+                            caret = a;
+                            sel = None;
+                            changed = true;
+                        } else if caret > 0 {
+                            delete_range(value, caret - 1, caret);
+                            caret -= 1;
+                            changed = true;
+                        }
+                        blink_reset = true;
+                    }
+                    Key::Delete => {
+                        if let Some((a, b)) = sel_range(caret, sel) {
+                            delete_range(value, a, b);
+                            caret = a;
+                            sel = None;
+                            changed = true;
+                        } else if caret < total {
+                            delete_range(value, caret, caret + 1);
+                            changed = true;
+                        }
+                        blink_reset = true;
+                    }
+                    _ => {}
+                }
+                if changed {
+                    break; // positions from the snapshot are stale after an edit
+                }
+            }
+            if !changed {
+                let typed = self.input.text.clone();
+                if !typed.is_empty() {
+                    if self.input.ctrl {
+                        let lower = typed.to_ascii_lowercase();
+                        if lower.contains('a') {
+                            sel = Some(0);
+                            caret = total;
+                        } else if lower.contains('v') {
+                            if let Some(pasted) = crate::platform::clipboard_get() {
+                                let clean: String = pasted
+                                    .replace("\r\n", "\n")
+                                    .replace('\r', "\n")
+                                    .chars()
+                                    .filter(|c| *c != '\0')
+                                    .collect();
+                                let (a, b) = sel_range(caret, sel).unwrap_or((caret, caret));
+                                let ba = byte_of_char(value, a);
+                                let bb = byte_of_char(value, b);
+                                value.replace_range(ba..bb, &clean);
+                                caret = a + clean.chars().count();
+                                sel = None;
+                                changed = true;
+                            }
+                        } else if lower.contains('c') {
+                            if let Some((a, b)) = sel_range(caret, sel) {
+                                let s: String = chars[a..b.min(chars.len())].iter().collect();
+                                crate::platform::clipboard_set(&s);
+                            }
+                        }
+                    } else {
+                        let filtered: String = typed
+                            .chars()
+                            .filter(|c| *c == '\n' || !c.is_control())
+                            .collect();
+                        if !filtered.is_empty() {
+                            let (a, b) = sel_range(caret, sel).unwrap_or((caret, caret));
+                            let ba = byte_of_char(value, a);
+                            let bb = byte_of_char(value, b);
+                            value.replace_range(ba..bb, &filtered);
+                            caret = a + filtered.chars().count();
+                            sel = None;
+                            changed = true;
+                        }
+                    }
+                    blink_reset = true;
+                }
+            }
+            let st = self.edits.entry(id.to_string()).or_default();
+            st.caret = caret.min(value.chars().count());
+            st.sel = sel;
+            if changed || blink_reset {
+                st.blink = 0.0;
+            }
+        }
+
+        // ---- drawing ----
+        let (chars, lines) = build_lines(value);
+        let total = chars.len();
+        let (border, fill) = if focused {
+            (alpha(CYAN, 0.95), alpha(rgb(8, 22, 34), 0.96))
+        } else if hovered {
+            (alpha(CYAN, 0.5 + 0.2 * hov), alpha(INSET, 0.95))
+        } else {
+            (alpha(CYAN, 0.22), alpha(INSET, 0.9))
+        };
+        if focused {
+            let pulse = 0.26 + 0.08 * (self.time * 3.0).sin();
+            self.glow_box(r, alpha(CYAN, 0.5), 12.0, pulse, 5.0);
+        }
+        self.rect_border(r, fill, border, 1.0, 6.0);
+        let (caret, sel, mut scroll_y) = {
+            let st = self.edits.entry(id.to_string()).or_default();
+            let c = st.caret.min(total);
+            (c, st.sel.map(|s| s.min(total)), if focused { st.scroll_y } else { 0.0 })
+        };
+        let mut cline = 0usize;
+        for (i, (a, b)) in lines.iter().enumerate() {
+            if caret >= *a && caret <= *b {
+                cline = i;
+                break;
+            }
+            cline = i;
+        }
+        let max_scroll = ((lines.len() as f32 * line_h) - view_h).max(0.0);
+        if focused {
+            let cy = cline as f32 * line_h;
+            if cy - scroll_y > view_h - line_h {
+                scroll_y = cy - (view_h - line_h);
+            }
+            if cy < scroll_y {
+                scroll_y = cy;
+            }
+            scroll_y = scroll_y.clamp(0.0, max_scroll);
+            self.edits.entry(id.to_string()).or_default().scroll_y = scroll_y;
+        }
+        let inner_clip = Rect::new(r.x + 4.0, r.y + 3.0, r.w - 8.0, r.h - 6.0);
+        self.push_clip(inner_clip);
+        let tx = r.x + pad_x;
+        let top_y = r.y + pad_y;
+        let preedit = if focused { self.input.preedit.clone() } else { None };
+        if value.is_empty() && preedit.is_none() {
+            let mut py = top_y;
+            for pl in opts.placeholder.split('\n') {
+                self.text(tx, py - scroll_y, FontKind::Body, 13.0, alpha(TEXT_FAINT, 0.9), pl);
+                py += line_h;
+            }
+        } else {
+            let first = (scroll_y / line_h).floor().max(0.0) as usize;
+            let visible = (view_h / line_h).ceil() as usize + 2;
+            let last = (first + visible).min(lines.len());
+            // Selection highlight (per line spans).
+            if focused {
+                if let Some(anchor) = sel {
+                    if anchor != caret {
+                        let (sa, sb) = if anchor < caret { (anchor, caret) } else { (caret, anchor) };
+                        for li in first..last {
+                            let (a, b) = lines[li];
+                            if sb <= a || sa > b {
+                                continue;
+                            }
+                            let la = sa.max(a).min(b);
+                            let lb = sb.max(a).min(b);
+                            let s1: String = chars[a..la].iter().collect();
+                            let s2: String = chars[a..lb].iter().collect();
+                            let xa = tx + self.measure(kind, size, &s1);
+                            let xb = tx + self.measure(kind, size, &s2);
+                            let spans_newline = sb > b && sa <= b;
+                            let w = (xb - xa).max(if spans_newline { 5.0 } else { 0.0 });
+                            if w > 0.0 {
+                                self.rect(
+                                    Rect::new(xa, top_y + li as f32 * line_h - scroll_y, w, line_h - 2.0),
+                                    alpha(CYAN, 0.2),
+                                    2.0,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            for li in first..last {
+                let (a, b) = lines[li];
+                let s: String = chars[a..b].iter().collect();
+                let y = top_y + li as f32 * line_h - scroll_y;
+                self.text(tx, y, kind, size, if focused { TEXT } else { rgb(228, 238, 250) }, &s);
+            }
+            let mut preedit_w = 0.0f32;
+            let line_start = lines[cline].0;
+            let prefix: String = chars[line_start..caret].iter().collect();
+            let px = tx + self.measure(kind, size, &prefix);
+            let py = top_y + cline as f32 * line_h - scroll_y;
+            if let Some(p) = &preedit {
+                preedit_w = self.text_w(px, py, FontKind::Body, size, MAGENTA, p);
+                self.line(px, py + 17.0, px + preedit_w, py + 17.0, 1.2, alpha(MAGENTA, 0.9));
+            }
+            if focused {
+                let blink_on = if (self.time * 1.25).fract() < 0.56 { 1.0 } else { 0.0 };
+                self.rect(
+                    Rect::new(px + preedit_w, py + 1.0, 1.6, 17.0),
+                    alpha(if preedit.is_some() { MAGENTA } else { CYAN }, 0.25 + 0.75 * blink_on),
+                    0.8,
+                );
+            }
+        }
+        self.pop_clip();
+        // Thin vertical scroll indicator when the content exceeds the box.
+        if lines.len() as f32 * line_h > view_h + 0.5 {
+            let track_h = r.h - 10.0;
+            let thumb_h = (track_h * view_h / (lines.len() as f32 * line_h)).max(18.0);
+            let ty = r.y + 5.0 + (track_h - thumb_h) * (scroll_y / max_scroll.max(0.001));
+            self.rect(Rect::new(r.right() - 6.0, r.y + 5.0, 3.0, track_h), alpha(CYAN, 0.1), 1.5);
+            self.rect(Rect::new(r.right() - 6.0, ty, 3.0, thumb_h), alpha(CYAN, 0.5), 1.5);
+        }
         changed
     }
 

@@ -29,8 +29,9 @@ fn usage() {
   wsm config <服务名>                    打印宿主配置 JSON
   wsm set <服务名> <键> <值>             修改宿主配置
        键: args, dir, exe, exit-default, throttle-ms, restart-delay-ms,
-           stdout, stderr, priority, affinity, rotate (on/off),
-           rotate-bytes, rotate-seconds, rotate-keep, timestamps (on/off),
+           backoff (on/off), backoff-factor (2-10), backoff-max-ms, backoff-reset-ms,
+           env KEY=VALUE, stdout, stderr, stdin, priority, affinity, rotate (on/off),
+           rotate-online, rotate-bytes, rotate-seconds, rotate-keep, timestamps (on/off),
            stop-console, stop-window, stop-thread, stop-terminate (on/off)
   wsm tail <服务名> [stdout|stderr|host] [行数]
   wsm version
@@ -457,6 +458,16 @@ fn cmd_set(rest: &[String]) -> Result<i32> {
         }
         "throttle-ms" => cfg.throttle_ms = num(&value)?,
         "restart-delay-ms" => cfg.restart_delay_ms = num(&value)?,
+        "backoff" => cfg.backoff = flag(&value)?,
+        "backoff-factor" => {
+            let f = num(&value)?;
+            if !(2..=10).contains(&f) {
+                return Err(WsmError::other("backoff-factor 需在 2 到 10 之间"));
+            }
+            cfg.backoff_factor = f;
+        }
+        "backoff-max-ms" => cfg.backoff_max_ms = num(&value)?,
+        "backoff-reset-ms" => cfg.backoff_reset_ms = num(&value)?,
         "priority" => cfg.priority = num(&value)?,
         "affinity" => {
             cfg.affinity_mask = u64::from_str_radix(value.trim_start_matches("0x"), 16)
@@ -486,6 +497,8 @@ fn cmd_set(rest: &[String]) -> Result<i32> {
         }
         other => return Err(WsmError::other(format!("未知配置键: {other}"))),
     }
+    // Reject malformed environments early (empty names, duplicates, '=' in key).
+    cfg.env = normalize_env(&cfg.env).map_err(WsmError::other)?;
     scm::save_host_config(name, &cfg)?;
     println!("服务 {name} 配置已更新（重启服务后生效）");
     Ok(0)

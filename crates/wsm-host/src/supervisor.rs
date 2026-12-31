@@ -569,12 +569,15 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
     run_hook(name, "pre_start", &cfg.hooks.pre_start);
 
     let mut first_start = true;
-    let mut ever_reset = false;
+    // Consecutive abnormal exits since the last stable run (exponential backoff).
+    let mut attempt: u32 = 0;
 
     loop {
         if check_stop() {
             sw.state.action = "stopped".into();
             sw.state.app_pid = 0;
+            sw.state.throttle_secs = None;
+            sw.state.next_restart_ms = None;
             sw.flush();
             return ServiceExit {
                 failed: false,
@@ -584,12 +587,12 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
 
         match spawn_child(name, &cfg, use_console) {
             Ok(mut child) => {
-                ever_reset = false;
                 sw.state.app_pid = child.pid;
                 sw.state.app_started_unix_ms = child.started_unix_ms;
                 sw.state.action = "running".into();
                 sw.state.config_error = None;
                 sw.state.throttle_secs = None;
+                sw.state.next_restart_ms = None;
                 sw.flush();
                 if first_start {
                     service::set_status(SERVICE_RUNNING, 0, 0, 0);
@@ -627,6 +630,8 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                     run_hook(name, "post_stop", &cfg.hooks.post_stop);
                     sw.state.action = "stopped".into();
                     sw.state.app_pid = 0;
+                    sw.state.throttle_secs = None;
+                    sw.state.next_restart_ms = None;
                     sw.flush();
                     return ServiceExit {
                         failed: false,
@@ -656,21 +661,26 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                 );
                 match action {
                     ExitAction::Restart => {
-                        let quick = (uptime_ms as u32) < cfg.throttle_ms;
-                        // Consecutive quick exits are throttled: wait restart_delay_ms.
-                        let delay = if quick {
-                            cfg.restart_delay_ms.max(50)
-                        } else {
-                            0
-                        };
+                        // Exponential backoff for abnormal exits (crash or quick exit);
+                        // clean exits after a stable run restart immediately.
+                        let (delay, next_attempt) = cfg.next_restart_delay(code, uptime_ms, attempt);
+                        attempt = next_attempt;
                         sw.state.restarts = sw.state.restarts.wrapping_add(1);
                         sw.state.action = "restarting".into();
-                        sw.state.throttle_secs = if quick && delay >= 1000 {
+                        sw.state.throttle_secs = if delay >= 1000 {
                             Some((delay / 1000) as u64)
                         } else {
                             None
                         };
+                        sw.state.next_restart_ms = Some(delay);
                         sw.flush();
+                        log(
+                            name,
+                            format!(
+                                "restart scheduled delay={}ms next_attempt={} backoff={} factor={} max={}ms",
+                                delay, attempt, cfg.backoff, cfg.backoff_factor, cfg.backoff_max_ms
+                            ),
+                        );
                         if delay > 0 {
                             unsafe {
                                 WaitForSingleObject(stop_event, delay);
@@ -680,6 +690,8 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                     }
                     ExitAction::Ignore => {
                         sw.state.action = "stopped".into();
+                        sw.state.throttle_secs = None;
+                        sw.state.next_restart_ms = None;
                         sw.flush();
                         return ServiceExit {
                             failed: false,
@@ -688,6 +700,8 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                     }
                     ExitAction::Exit => {
                         sw.state.action = "stopped".into();
+                        sw.state.throttle_secs = None;
+                        sw.state.next_restart_ms = None;
                         sw.flush();
                         return ServiceExit {
                             failed: true,
@@ -697,7 +711,6 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                 }
             }
             Err(e) => {
-                let _ = ever_reset;
                 log(name, format!("spawn failed: {e}"));
                 sw.state.action = "spawn_failed".into();
                 sw.state.config_error = Some(e.to_string());
@@ -707,16 +720,34 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                 sw.flush();
                 match cfg.exit_default {
                     ExitAction::Restart => {
+                        // A failed spawn counts as an abnormal exit: back off as well.
+                        let (delay, next_attempt) = cfg.next_restart_delay(1, 0, attempt);
+                        attempt = next_attempt;
                         sw.state.restarts = sw.state.restarts.wrapping_add(1);
                         sw.state.action = "restarting".into();
+                        sw.state.throttle_secs = if delay >= 1000 {
+                            Some((delay / 1000) as u64)
+                        } else {
+                            None
+                        };
+                        sw.state.next_restart_ms = Some(delay);
                         sw.flush();
+                        log(
+                            name,
+                            format!(
+                                "respawn scheduled after spawn failure delay={}ms next_attempt={}",
+                                delay, attempt
+                            ),
+                        );
                         unsafe {
-                            WaitForSingleObject(stop_event, cfg.restart_delay_ms.max(1000));
+                            WaitForSingleObject(stop_event, delay);
                         }
                         continue;
                     }
                     ExitAction::Ignore => {
                         sw.state.action = "stopped".into();
+                        sw.state.throttle_secs = None;
+                        sw.state.next_restart_ms = None;
                         sw.flush();
                         return ServiceExit {
                             failed: false,
@@ -725,6 +756,8 @@ pub fn run(name: &str, stop_event: HANDLE) -> ServiceExit {
                     }
                     ExitAction::Exit => {
                         sw.state.action = "stopped".into();
+                        sw.state.throttle_secs = None;
+                        sw.state.next_restart_ms = None;
                         sw.flush();
                         return ServiceExit {
                             failed: true,

@@ -81,6 +81,7 @@ pub struct InstallDraft {
     pub exe: String,
     pub args: String,
     pub dir: String,
+    pub env_text: String,
     pub start_kind: StartKind,
     pub delayed: bool,
     pub account_custom: bool,
@@ -89,6 +90,10 @@ pub struct InstallDraft {
     pub exit_default: ExitAction,
     pub throttle: String,
     pub restart_delay: String,
+    pub backoff: bool,
+    pub backoff_factor: u32,
+    pub backoff_max: String,
+    pub backoff_reset: String,
     pub stdout: String,
     pub stderr: String,
     pub rotate: bool,
@@ -114,6 +119,7 @@ impl InstallDraft {
             exe: String::new(),
             args: String::new(),
             dir: String::new(),
+            env_text: String::new(),
             start_kind: StartKind::Auto,
             delayed: false,
             account_custom: false,
@@ -122,6 +128,10 @@ impl InstallDraft {
             exit_default: ExitAction::Restart,
             throttle: "1500".into(),
             restart_delay: "1500".into(),
+            backoff: base.backoff,
+            backoff_factor: base.backoff_factor,
+            backoff_max: base.backoff_max_ms.to_string(),
+            backoff_reset: (base.backoff_reset_ms / 1000).to_string(),
             stdout: String::new(),
             stderr: String::new(),
             rotate: true,
@@ -173,6 +183,10 @@ impl InstallDraft {
                     self.error = Some("自定义账户需要填写用户名".into());
                     return false;
                 }
+                if let Err(e) = parse_env_text(&self.env_text) {
+                    self.error = Some(e);
+                    return false;
+                }
                 true
             }
             1 => {
@@ -181,7 +195,23 @@ impl InstallDraft {
                     return false;
                 }
                 if self.restart_delay.trim().parse::<u32>().is_err() {
-                    self.error = Some("重启延迟必须是整数（毫秒）".into());
+                    self.error = Some("初始重启延迟必须是整数（毫秒）".into());
+                    return false;
+                }
+                if !(2..=10).contains(&self.backoff_factor) {
+                    self.error = Some("退避倍率需在 2 到 10 之间".into());
+                    return false;
+                }
+                if self.backoff_max.trim().parse::<u32>().is_err() {
+                    self.error = Some("退避上限必须是整数（毫秒）".into());
+                    return false;
+                }
+                if self.backoff_reset.trim().parse::<u32>().is_err() {
+                    self.error = Some("稳定重置时长必须是整数（秒）".into());
+                    return false;
+                }
+                if let Err(e) = parse_env_text(&self.env_text) {
+                    self.error = Some(e);
                     return false;
                 }
                 if self.rotate && self.rotate_mb.trim().parse::<u32>().is_err() {
@@ -200,7 +230,10 @@ impl InstallDraft {
 
     pub fn build_spec(&self) -> Result<InstallSpec, String> {
         let throttle = self.throttle.trim().parse::<u32>().map_err(|_| "节流窗口必须是整数".to_string())?;
-        let restart_delay = self.restart_delay.trim().parse::<u32>().map_err(|_| "重启延迟必须是整数".to_string())?;
+        let restart_delay = self.restart_delay.trim().parse::<u32>().map_err(|_| "初始重启延迟必须是整数".to_string())?;
+        let backoff_max = self.backoff_max.trim().parse::<u32>().map_err(|_| "退避上限必须是整数（毫秒）".to_string())?;
+        let backoff_reset = self.backoff_reset.trim().parse::<u32>().map_err(|_| "稳定重置时长必须是整数（秒）".to_string())?;
+        let env = parse_env_text(&self.env_text)?;
         let rotate_mb = self.rotate_mb.trim().parse::<u64>().unwrap_or(4);
         let rotate_keep = self.rotate_keep.trim().parse::<u32>().unwrap_or(5);
         let name = self.name.trim().to_string();
@@ -208,9 +241,14 @@ impl InstallDraft {
         cfg.app_path = self.exe.trim().to_string();
         cfg.app_args = self.args.trim().to_string();
         cfg.app_dir = self.dir.trim().to_string();
+        cfg.env = env;
         cfg.exit_default = self.exit_default;
         cfg.throttle_ms = throttle;
         cfg.restart_delay_ms = restart_delay;
+        cfg.backoff = self.backoff;
+        cfg.backoff_factor = self.backoff_factor.clamp(2, 10);
+        cfg.backoff_max_ms = backoff_max;
+        cfg.backoff_reset_ms = backoff_reset.saturating_mul(1000).max(1000);
         cfg.stdout_path = self.stdout.trim().to_string();
         cfg.stderr_path = self.stderr.trim().to_string();
         cfg.rotate = self.rotate;
@@ -331,6 +369,10 @@ pub struct CfgForm {
     pub exit_overrides: String,
     pub throttle: String,
     pub restart_delay: String,
+    pub backoff: bool,
+    pub backoff_factor: u32,
+    pub backoff_max: String,
+    pub backoff_reset: String,
     pub stop_console: bool,
     pub stop_window: bool,
     pub stop_thread: bool,
@@ -355,12 +397,6 @@ pub struct CfgForm {
 
 impl CfgForm {
     pub fn from_config(c: &HostConfig) -> Self {
-        let env_text = c
-            .env
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(";");
         let exit_overrides = c
             .exit_overrides
             .iter()
@@ -371,13 +407,17 @@ impl CfgForm {
             app_path: c.app_path.clone(),
             app_args: c.app_args.clone(),
             app_dir: c.app_dir.clone(),
-            env_text,
+            env_text: format_env_text(&c.env),
             priority: c.priority.min(5),
             affinity: if c.affinity_mask == 0 { String::new() } else { format!("{:X}", c.affinity_mask) },
             exit_default: c.exit_default,
             exit_overrides,
             throttle: c.throttle_ms.to_string(),
             restart_delay: c.restart_delay_ms.to_string(),
+            backoff: c.backoff,
+            backoff_factor: c.backoff_factor.clamp(2, 10),
+            backoff_max: c.backoff_max_ms.to_string(),
+            backoff_reset: (c.backoff_reset_ms / 1000).max(1).to_string(),
             stop_console: c.stop_console,
             stop_window: c.stop_window,
             stop_thread: c.stop_thread,
@@ -412,22 +452,7 @@ impl CfgForm {
         c.app_path = self.app_path.trim().to_string();
         c.app_args = self.app_args.trim().to_string();
         c.app_dir = self.app_dir.trim().to_string();
-        // env: K=V;K2=V2
-        let mut env = Vec::new();
-        for part in self.env_text.split(';') {
-            let part = part.trim();
-            if part.is_empty() {
-                continue;
-            }
-            let (k, v) = part
-                .split_once('=')
-                .ok_or_else(|| format!("环境变量 “{part}” 需要 KEY=VALUE 格式"))?;
-            if k.trim().is_empty() {
-                return Err("环境变量名不能为空".into());
-            }
-            env.push((k.trim().to_string(), v.to_string()));
-        }
-        c.env = env;
+        c.env = parse_env_text(&self.env_text)?;
         c.priority = self.priority.min(5);
         let aff = self.affinity.trim().trim_start_matches("0x").trim_start_matches("0X");
         c.affinity_mask = if aff.is_empty() {
@@ -451,7 +476,15 @@ impl CfgForm {
         }
         c.exit_overrides = overrides;
         c.throttle_ms = parse_u32(&self.throttle, "节流窗口")?;
-        c.restart_delay_ms = parse_u32(&self.restart_delay, "重启延迟")?;
+        c.restart_delay_ms = parse_u32(&self.restart_delay, "初始重启延迟")?;
+        if !(2..=10).contains(&self.backoff_factor) {
+            return Err("退避倍率需在 2 到 10 之间".into());
+        }
+        c.backoff = self.backoff;
+        c.backoff_factor = self.backoff_factor;
+        c.backoff_max_ms = parse_u32(&self.backoff_max, "退避上限")?;
+        let reset_secs = parse_u32(&self.backoff_reset, "稳定重置时长(秒)")?;
+        c.backoff_reset_ms = reset_secs.saturating_mul(1000).max(1000);
         c.stop_console = self.stop_console;
         c.stop_window = self.stop_window;
         c.stop_thread = self.stop_thread;
@@ -766,6 +799,10 @@ mod tests {
         c.exit_overrides = vec![(3, ExitAction::Restart), (1, ExitAction::Ignore)];
         c.throttle_ms = 2500;
         c.restart_delay_ms = 800;
+        c.backoff = true;
+        c.backoff_factor = 3;
+        c.backoff_max_ms = 120_000;
+        c.backoff_reset_ms = 45_000;
         c.stop_window = false;
         c.stop_thread = false;
         c.stop_console_ms = 1200;
@@ -782,8 +819,37 @@ mod tests {
     #[test]
     fn cfg_form_rejects_bad_input() {
         let c = base();
+        // Environment variable problems.
+        let mut form = CfgForm::from_config(&c);
+        form.env_text = "=value".into();
+        assert!(form.to_config(&c).is_err());
         let mut form = CfgForm::from_config(&c);
         form.env_text = "NO_EQUALS".into();
+        assert!(form.to_config(&c).is_err());
+        let mut form = CfgForm::from_config(&c);
+        form.env_text = "DUP=1\ndup=2".into();
+        assert!(form.to_config(&c).is_err());
+        // A blank row is ignored, a valid row with '=' in the value is kept.
+        let mut c_ok = base();
+        c_ok.app_path = "C:\\app.exe".into();
+        let mut form = CfgForm::from_config(&c_ok);
+        form.env_text = "  URL=http://a?x=1  \n\n# comment\n  ".into();
+        assert_eq!(
+            form.to_config(&c_ok).unwrap().env,
+            vec![("URL".to_string(), "http://a?x=1".to_string())]
+        );
+        // Backoff validation.
+        let mut form = CfgForm::from_config(&c);
+        form.backoff_factor = 1;
+        assert!(form.to_config(&c).is_err());
+        let mut form = CfgForm::from_config(&c);
+        form.backoff_factor = 11;
+        assert!(form.to_config(&c).is_err());
+        let mut form = CfgForm::from_config(&c);
+        form.backoff_max = "x".into();
+        assert!(form.to_config(&c).is_err());
+        let mut form = CfgForm::from_config(&c);
+        form.backoff_reset = "x".into();
         assert!(form.to_config(&c).is_err());
         let mut form = CfgForm::from_config(&c);
         form.affinity = "ZZ".into();
@@ -818,6 +884,11 @@ mod tests {
         d.exit_default = ExitAction::Ignore;
         d.throttle = "2000".into();
         d.restart_delay = "700".into();
+        d.env_text = "MODE=prod\n\n# ignored\n  ".into();
+        d.backoff = true;
+        d.backoff_factor = 3;
+        d.backoff_max = "120000".into();
+        d.backoff_reset = "90".into();
         d.rotate_mb = "8".into();
         d.rotate_keep = "3".into();
         d.start_kind = StartKind::Auto;
@@ -828,14 +899,28 @@ mod tests {
         assert!(spec.delayed_auto);
         assert_eq!(spec.config.throttle_ms, 2000);
         assert_eq!(spec.config.restart_delay_ms, 700);
+        assert_eq!(spec.config.env, vec![("MODE".to_string(), "prod".to_string())]);
+        assert!(spec.config.backoff);
+        assert_eq!(spec.config.backoff_factor, 3);
+        assert_eq!(spec.config.backoff_max_ms, 120_000);
+        assert_eq!(spec.config.backoff_reset_ms, 90_000);
         assert_eq!(spec.config.rotate_bytes, 8 * 1024 * 1024);
         assert_eq!(spec.config.rotate_keep, 3);
         assert_eq!(spec.config.exit_default, ExitAction::Ignore);
         // Manual start never carries the delayed flag.
         d.start_kind = StartKind::Manual;
         assert!(!d.build_spec().unwrap().delayed_auto);
-        // Numeric validation.
+        // Validation failures.
         d.throttle = "x".into();
+        assert!(d.build_spec().is_err());
+        d.throttle = "2000".into();
+        d.env_text = "BAD LINE WITHOUT EQUALS".into();
+        assert!(d.build_spec().is_err());
+        d.env_text.clear();
+        d.backoff_max = "x".into();
+        assert!(d.build_spec().is_err());
+        d.backoff_max = "60000".into();
+        d.backoff_reset = "x".into();
         assert!(d.build_spec().is_err());
     }
 

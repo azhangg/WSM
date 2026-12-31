@@ -37,10 +37,11 @@
 | 将任意 exe 安装为服务 | 服务 `BinPath` 指向 `wsm-host.exe run "<服务名>"`，宿主拉起并守护目标进程 |
 | 启动 / 停止 / 重启 / 暂停 / 继续 | 对原生服务同样可用（按服务是否接受 PAUSE 控制） |
 | 退出动作 | 默认动作 + 按退出码覆盖：`restart / ignore / exit` |
-| 崩溃重启与节流 | 进程在节流窗口（默认 1500ms）内退出视为异常退出，等待“重启延迟”（默认 1500ms）后重启；稳定运行后退出则立即重启 |
+| 崩溃重启与节流 | 进程在节流窗口（默认 1500ms）内退出视为异常退出；关闭退避时等待固定“初始重启延迟”（默认 1500ms）后重启，稳定运行后退出则立即重启 |
+| 异常退出指数退避 | **默认开启**：异常退出（退出码非 0 或运行不足节流窗口）后按 `初始延迟 × 倍率^连续异常次数` 递增等待（默认 1.5s → 3s → 6s … 上限 60s），连续稳定运行超过“稳定重置”时长后计数清零；启动失败同样退避重试；可在运行配置 / 安装向导 / CLI 中调整或关闭 |
 | 停止序列 | 控制台信号 → 关闭窗口 `WM_CLOSE` → 线程 `WM_QUIT` → 强制终止（Job Object 连子孙进程一起清理），各步可开关并带独立超时 |
 | 日志重定向 | stdout / stderr / stdin；按大小（MB）或定时（秒）轮转，可在线轮转、保留 N 份、每行加时间戳；默认写到 `C:\ProgramData\WSM\logs\<服务名>\` |
-| 进程属性 | 工作目录、参数、附加环境变量、优先级（Idle…Realtime）、CPU 亲和掩码 |
+| 进程属性 | 工作目录、参数、附加环境变量（**多行文本编辑框，一行一个 `KEY=VALUE`**，支持 `#` 注释与多行粘贴）、优先级（Idle…Realtime）、CPU 亲和掩码 |
 | 钩子 | pre-start / post-start / pre-stop / post-stop（`cmd /C` 执行，30s 超时） |
 | 服务属性 | 显示名、描述、启动类型（自动/手动/禁用/系统/引导，自动支持延迟启动）、运行账户（LocalSystem 或自定义账户+密码）、依赖 |
 | 进程树清理 | Job Object `KILL_ON_JOB_CLOSE`，宿主退出/子进程崩溃都不会留下孤儿进程 |
@@ -130,6 +131,12 @@ powershell -File scripts\package.ps1   # 可选：组装 dist\ 目录（含字�
 .\target\release\wsm.exe config MyDaemon
 .\target\release\wsm.exe set MyDaemon exit-default ignore
 .\target\release\wsm.exe set MyDaemon throttle-ms 3000
+.\target\release\wsm.exe set MyDaemon restart-delay-ms 1500
+.\target\release\wsm.exe set MyDaemon backoff on
+.\target\release\wsm.exe set MyDaemon backoff-factor 2
+.\target\release\wsm.exe set MyDaemon backoff-max-ms 60000
+.\target\release\wsm.exe set MyDaemon backoff-reset-ms 60000
+.\target\release\wsm.exe set MyDaemon env MODE=prod
 .\target\release\wsm.exe edit MyDaemon --display "新名字" --desc "新描述" --delayed on
 .\target\release\wsm.exe restart MyDaemon
 .\target\release\wsm.exe stop MyDaemon
@@ -153,14 +160,14 @@ powershell -File scripts\package.ps1   # 可选：组装 dist\ 目录（含字�
 
 ### GUI 使用
 
-- **左侧栏**：搜索（`Ctrl+F` 自动聚焦，实时过滤）、筛选芯片（全部/运行中/已停止/宿主服务）、服务列表（状态灯运行中呼吸、切换中旋转弧、选中高亮 + 粒子）；**底部常驻「＋ 部署新服务」按钮**——选中任意服务后也能随时回到部署向导（也可按 `Ctrl+N`）。
-- **详情页**：标题与徽标（HOSTED/NATIVE、启动类型、账户）、状态胶囊、PID/运行时长/重启次数/退出码、操作按钮（启动/停止/暂停/重启/卸载，按状态自动禁用；停止与卸载有确认弹窗）。
-  - **概览**：运行时长、自动重启、上次退出码、CPU/内存四张统计卡；服务身份卡（可复制路径）；运行时遥测（宿主/应用 PID、Sparkline 曲线）；运行配置摘要；日志尾部。
-  - **运行配置**（仅宿主服务）：启动、退出与重启、停止方式、日志与轮转、生命周期钩子；修改后点“保存配置”，重启服务生效；字段有完整校验（数字、环境变量格式、退出码规则、至少一种停止方式等）。
+- **左侧栏**：搜索（`Ctrl+F` 自动聚焦，实时过滤）、筛选芯片（全部/运行中/已停止/宿主服务）、服务列表（状态灯运行中呼吸、切换中旋转弧、选中高亮 + 粒子）。
+- **详情页**：服务名称左侧的**返回按钮**（← 矢量箭头）可清空当前选中并回到主页，即可使用主页的「＋ 部署新服务」入口（任意页面也可按 `Ctrl+N`）；标题与徽标（HOSTED/NATIVE、启动类型、账户）、状态胶囊、PID/运行时长/重启次数/下次重试倒计时（重启等待期间显示 `NEXT RETRY`）/退出码、操作按钮（启动/停止/暂停/重启/卸载，按状态自动禁用；停止与卸载有确认弹窗）。
+  - **概览**：运行时长、自动重启、上次退出码、CPU/内存四张统计卡；服务身份卡（可复制路径）；运行时遥测（宿主/应用 PID、Sparkline 曲线）；运行配置摘要（含退避策略）；日志尾部。
+  - **运行配置**（仅宿主服务）：启动（含**多行环境变量编辑框**：一行一个 `KEY=VALUE`，`#` 开头为注释，空行忽略，支持回车换行、上下键移动、Ctrl+A/C/V）、退出与重启（默认退出动作、节流窗口、初始重启延迟、按退出码覆盖、**指数退避开关 / 倍率步进器 / 退避上限 / 稳定重置时长**）、停止方式、日志与轮转、生命周期钩子；修改后点“保存配置”，重启服务生效；字段有完整校验（数字、环境变量行号定位报错、退出码规则、至少一种停止方式等）。
   - **日志**：STDOUT/STDERR/合并/宿主日志切换、关键字过滤、自动滚动、行号、错误/警告着色、打开日志目录。
-- **部署宿主服务向导**：① 程序与身份（服务名、显示名、描述、可执行文件 + 文件选择框、参数、工作目录、启动类型与延迟、账户）→ ② 退出策略与日志（退出动作、节流/延迟、日志路径、轮转/时间戳、是否立即启动）→ ③ 确认摘要 → 部署。完成后自动选中新服务并弹出成功 Toast。点「浏览…」时原生文件选择框在独立线程打开，界面持续渲染；在文件框里按 Esc/Enter 只作用于文件框，不会关闭部署向导。
+- **部署宿主服务向导**：① 程序与身份（服务名、显示名、描述、可执行文件 + 文件选择框、参数、工作目录、启动类型与延迟、账户）→ ② 退出、退避与日志（默认退出动作、指数退避开关/倍率/上限/稳定重置、节流与初始延迟、日志路径、轮转/时间戳、是否立即启动、**多行环境变量编辑框**）→ ③ 确认摘要 → 部署。完成后自动选中新服务并弹出成功 Toast。点「浏览…」时原生文件选择框在独立线程打开，界面持续渲染；在文件框里按 Esc/Enter 只作用于文件框，不会关闭部署向导。
 - **编辑基础属性**：显示名、描述、依赖、启动类型（含延迟自动）、运行账户；适用于宿主服务与原生服务。
-- **快捷键**：`Ctrl+N` 部署新服务、`Ctrl+F` 搜索、`F5` 刷新、`↑/↓` 切换服务、`Esc` 关闭弹窗/取消聚焦；文本框支持 `Ctrl+A/C/V`、左右/Home/End、Shift 选区、Backspace/Delete，以及中文输入法预编辑与提交。
+- **快捷键**：`Ctrl+N` 部署新服务、`Ctrl+F` 搜索、`F5` 刷新、`↑/↓` 切换服务、`Esc` 关闭弹窗/取消聚焦；输入框支持 `Ctrl+A/C/V`、左右/Home/End、Backspace/Delete；多行编辑框另支持 Enter 换行、上下键跨行；中文输入法支持预编辑与提交。
 
 ---
 
@@ -169,11 +176,13 @@ powershell -File scripts\package.ps1   # 可选：组装 dist\ 目录（含字�
 | 字段 | 含义 | 默认值 |
 | --- | --- | --- |
 | `app_path` / `app_args` / `app_dir` | 程序路径、参数、工作目录 | 必填 / 空 / 空（程序所在目录） |
-| `env` | 附加环境变量（`KEY=VALUE` 列表），覆盖同名继承变量 | 空 |
+| `env` | 附加环境变量（`KEY=VALUE` 列表；界面为多行编辑框，一行一个），覆盖同名继承变量 | 空 |
 | `priority` | 0 正常, 1 空闲, 2 低于正常, 3 高于正常, 4 高, 5 实时 | 0 |
 | `affinity_mask` | CPU 亲和掩码（0 = 全部处理器） | 0 |
 | `exit_default` / `exit_overrides` | 退出动作及按退出码覆盖 | `restart` / 空 |
-| `throttle_ms` / `restart_delay_ms` | 节流窗口 / 异常退出后的重启延迟 | 1500 / 1500 |
+| `throttle_ms` / `restart_delay_ms` | 节流窗口 / 初始重启延迟（退避基数；关闭退避时快速退出的固定延迟） | 1500 / 1500 |
+| `backoff` / `backoff_factor` | 异常退出指数退避开关 / 倍率（2–10） | 开 / 2 |
+| `backoff_max_ms` / `backoff_reset_ms` | 单次退避延迟上限（毫秒）/ 稳定运行多久后清零退避计数（毫秒） | 60000 / 60000 |
 | `stop_console` / `stop_window` / `stop_thread` / `stop_terminate` | 停止序列开关 | 全开 |
 | `stop_console_ms` / `stop_window_ms` / `stop_thread_ms` | 各步骤等待超时 | 3000 / 2000 / 2000 |
 | `stdout_path` / `stderr_path` / `stdin_path` | 标准流重定向（空 = 丢弃 / 无输入） | `%ProgramData%\WSM\logs\<svc>\stdout.log` / `stderr.log` / 空 |
@@ -188,6 +197,7 @@ powershell -File scripts\package.ps1   # 可选：组装 dist\ 目录（含字�
 - **控制台停止信号**：子进程以 `CREATE_NEW_PROCESS_GROUP` 启动，该标志会屏蔽 Ctrl+C 投递，因此“控制台信号”实际发送 `CTRL_BREAK_EVENT` 给子进程组（对 Go / Rust ctrlc / .NET / Node 等控制台程序均表现为终止请求），宿主自身忽略该信号。窗口程序随后走 `WM_CLOSE` / `WM_QUIT`，最后 Job 强制终止兜底。
 - **在线轮转**：`rotate_online = on` 在写入时检查并轮转；关闭后仅在子进程退出时轮转。轮转文件命名为 `<名称>.<时间戳>.<扩展名>`，超出保留份数时删除最旧的。
 - **无 SCM 恢复动作**：安装时不设置 Windows 服务恢复策略，由宿主自己决定 `restart/ignore/exit` 语义（`exit` 以服务专属退出码报错停止，`ignore` 报成功）。
+- **指数退避**：`backoff = on` 时，`Restart` 动作下仅对“异常退出”（退出码非 0 或运行时长小于 `throttle_ms`）施加退避：第 n 次连续异常退出后等待 `min(restart_delay_ms × backoff_factor^n, backoff_max_ms)`（n 从 0 开始，默认 1.5s → 3s → 6s → 12s … 封顶 60s）；等待期间收到停止请求会立即中断；一次运行达到 `backoff_reset_ms` 或正常退出（退出码 0 且超过节流窗口）会把计数清零。启动失败（如 exe 被删除）同样按异常退出退避重试。旧版配置 JSON 没有这些字段时按默认值（开启、×2、60s、60s）加载。`backoff = off` 时保持旧行为：快速退出固定等待 `restart_delay_ms`，稳定退出立即重启。
 - **注册表**：使用自有 `Parameters\Wsm` JSON 值，不读取/写入 NSSM 的注册表值；不支持直接导入 NSSM 配置。
 - **不提供**：原生服务删除/修改 binPath、服务列表导出、事件日志集成（计划中的 P2 项）、多语言切换。
 - **显卡**：需要 Direct3D 12（或 Vulkan 兜底；本机 Intel 核显的 Vulkan 驱动在创建后处理管线时崩溃，因此默认优先 DX12）。`WSM_BACKEND=dx12|vulkan|gl` 可强制后端。窗口最小化时暂停渲染。

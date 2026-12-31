@@ -227,17 +227,9 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     ui.rect(Rect::new(x, y, w, 1.0), alpha(CYAN, 0.16), 0.0);
     y += 10.0;
 
-    // Pinned "deploy" entry at the bottom of the sidebar: always reachable, no
-    // matter which service is selected or which filter is active.
-    let deploy_h = 46.0;
-    let deploy_btn = Rect::new(x, r.bottom() - 12.0 - deploy_h, w, deploy_h);
-    if ui.button("side:deploy", deploy_btn, "＋ 部署新服务", "DEPLOY HOSTED SERVICE", BtnKind::Primary, true) {
-        v.modal = Some(Modal::Install(InstallDraft::new()));
-        v.cmds.push(UiCmd::Glitch(0.5));
-    }
-
-    // List viewport (leaves room for the pinned deploy button).
-    let list = Rect::new(r.x + 6.0, y, r.w - 12.0, (deploy_btn.y - 10.0) - y);
+    // List viewport (full height of the sidebar; the deploy entry lives on the
+    // home screen and behind the back button of the detail header).
+    let list = Rect::new(r.x + 6.0, y, r.w - 12.0, r.bottom() - y - 8.0);
     if list.h < 40.0 {
         return;
     }
@@ -406,17 +398,43 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let w = x1 - x0;
     let mut y = r.y + 16.0;
 
-    // ---- header: title + badges ----
+    // ---- header: back button + title + badges ----
+    const BACK_W: f32 = 48.0;
+    let back_r = Rect::new(x0, y - 3.0, 36.0, 36.0);
+    {
+        let hovered = ui.hovered(back_r);
+        let hov = ui.anim("hov:detail:back", if hovered { 1.0 } else { 0.0 });
+        if hov > 0.02 {
+            ui.rect_border(back_r, alpha(CYAN, 0.14 * hov), alpha(CYAN, 0.6 * hov), 1.0, 8.0);
+            ui.glow_box(back_r, alpha(CYAN, 0.4), 9.0, 0.28 * hov, 8.0);
+        } else {
+            ui.rect_border(back_r, alpha(CYAN, 0.05), alpha(CYAN, 0.28), 1.0, 8.0);
+        }
+        let col = mix(CYAN_SOFT, WHITE, hov * 0.6);
+        let (bcx, bcy) = (back_r.cx(), back_r.cy());
+        ui.line(bcx - 7.0, bcy, bcx + 7.0, bcy, 1.8, col);
+        ui.line(bcx - 7.0, bcy, bcx - 1.5, bcy - 5.5, 1.8, col);
+        ui.line(bcx - 7.0, bcy, bcx - 1.5, bcy + 5.5, 1.8, col);
+        if hovered && ui.input.clicked {
+            // Back to the home screen (clears the selection so the big deploy
+            // button becomes available again).
+            v.select(None);
+            v.cmds.push(UiCmd::Glitch(0.3));
+            v.cmds.push(UiCmd::Burst { x: bcx, y: bcy, count: 18, color: 0.0, power: 0.8, radius: 6.0 });
+            return;
+        }
+    }
+    let hx = x0 + BACK_W;
     let actions_w = 590.0f32.min(w * 0.56);
-    let title_w = (w - actions_w - 12.0).max(160.0);
+    let title_w = (w - actions_w - 12.0 - BACK_W).max(160.0);
     let name = if detail.display_name.trim().is_empty() { detail.name.as_str() } else { detail.display_name.as_str() };
-    ui.text_clip(x0, y - 2.0, FontKind::BodyBold, 27.0, rgb(240, 248, 255), name, title_w);
+    ui.text_clip(hx, y - 2.0, FontKind::BodyBold, 27.0, rgb(240, 248, 255), name, title_w);
     // glitch reflection line under the title
     if v.glitch > 0.02 {
-        ui.text(x0 + v.glitch * 6.0 * (t * 40.0).sin(), y - 2.0, FontKind::BodyBold, 27.0, alpha(MAGENTA, 0.35 * v.glitch), name);
+        ui.text(hx + v.glitch * 6.0 * (t * 40.0).sin(), y - 2.0, FontKind::BodyBold, 27.0, alpha(MAGENTA, 0.35 * v.glitch), name);
     }
     y += 41.0;
-    let mut bx = x0;
+    let mut bx = hx;
     bx += ui.text(bx, y, FontKind::Mono, 13.5, alpha(CYAN_SOFT, 0.95), &detail.name) + 10.0;
     // hosted / native pill
     let (pill_txt, pill_col) = if detail.hosted { ("WSM HOSTED", VIOLET) } else { ("NATIVE", rgb(120, 140, 165)) };
@@ -433,7 +451,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     // account pill
     let acc = if detail.account.is_empty() { "LocalSystem" } else { detail.account.as_str() };
     let aw = ui.measure(FontKind::Mono, 10.0, acc) + 14.0;
-    if bx + aw < x0 + title_w {
+    if bx + aw < hx + title_w {
         ui.rect_border(Rect::new(bx, y + 1.0, aw, 16.0), alpha(TEXT_FAINT, 0.12), alpha(TEXT_FAINT, 0.5), 1.0, 4.0);
         ui.text(bx + 7.0, y + 2.5, FontKind::Mono, 10.0, alpha(TEXT_DIM, 0.95), acc);
     }
@@ -443,7 +461,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let sc = status_color(detail.state);
     let (status_txt, status_cn) = (status_label(detail.state), status_cn(detail.state));
     let sp_w = 8.0 + ui.measure(FontKind::Head, 13.5, status_txt) + 8.0 + ui.measure(FontKind::Body, 13.0, status_cn) + 28.0;
-    let sp = Rect::new(x0, y, sp_w, 28.0);
+    let sp = Rect::new(hx, y, sp_w, 28.0);
     ui.rect_border(sp, alpha(sc, 0.16), alpha(sc, 0.65), 1.0, 14.0);
     if detail.state == STATE_RUNNING {
         let pulse = 0.6 + 0.4 * (t * 3.0).sin();
@@ -459,8 +477,8 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     ui.text(tx + tw + 8.0, vcenter_y(sp.cy(), FontKind::Body, 13.0), FontKind::Body, 13.0, alpha(TEXT_DIM, 0.95), status_cn);
     y += 36.0;
 
-    // meta chips: PID / uptime / restarts / exit
-    let mut mx = x0;
+    // meta chips: PID / uptime / restarts / backoff retry / exit
+    let mut mx = hx;
     let runtime = detail.runtime.as_ref();
     let pid_val = if detail.hosted {
         runtime.map(|r| r.app_pid).unwrap_or(0)
@@ -481,6 +499,13 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     if let Some(rt) = runtime {
         if detail.hosted {
             mx += chip(ui, mx, y, &format!("RESTARTS {}", rt.restarts), if rt.restarts > 0 { AMBER } else { TEXT_DIM }, 2) + 8.0;
+            if rt.action == "restarting" {
+                let txt = match rt.next_restart_ms {
+                    Some(ms) if ms > 0 => format!("NEXT RETRY {:.1}s", ms as f32 / 1000.0),
+                    _ => "RETRYING".to_string(),
+                };
+                mx += chip(ui, mx, y, &txt, AMBER, 4) + 8.0;
+            }
             if let Some(code) = rt.last_exit_code {
                 let col = if code == 0 { GREEN } else { RED };
                 chip(ui, mx, y, &format!("LAST EXIT {code}"), col, 3);
@@ -851,7 +876,23 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
             ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, TEXT, &dir_txt, sw2 - lw);
             sy += 26.0;
             ui.text(sx, sy + 1.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "退出策略");
-            let exit_txt = format!("{} · 节流 {}ms · 重启延迟 {}ms", cfg.exit_default.tag(), cfg.throttle_ms, cfg.restart_delay_ms);
+            let exit_txt = if cfg.backoff {
+                format!(
+                    "{} · 节流 {}ms · 初始 {}ms · 退避 ×{} ≤ {}ms",
+                    cfg.exit_default.tag(),
+                    cfg.throttle_ms,
+                    cfg.restart_delay_ms,
+                    cfg.backoff_factor,
+                    cfg.backoff_max_ms
+                )
+            } else {
+                format!(
+                    "{} · 节流 {}ms · 重启延迟 {}ms · 退避 OFF",
+                    cfg.exit_default.tag(),
+                    cfg.throttle_ms,
+                    cfg.restart_delay_ms
+                )
+            };
             ui.text_clip(sx + lw, sy, FontKind::Mono, 12.0, if cfg.exit_default == ExitAction::Restart { CYAN_SOFT } else { AMBER }, &exit_txt, sw2 - lw);
             sy += 26.0;
             ui.text(sx, sy + 3.0, FontKind::Body, 13.0, alpha(TEXT_FAINT, 1.0), "停止序列");
