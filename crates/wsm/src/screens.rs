@@ -9,11 +9,16 @@ use crate::fx::AmbientKind;
 use crate::theme::*;
 use crate::ui::*;
 use crate::view::*;
+mod ambient_fx;
+mod titlebar;
 
-pub struct AppInfo {
-    pub gpu: String,
+use ambient_fx::draw_ambient_fx;
+use titlebar::draw_titlebar;
+pub use titlebar::title_glitch;
+pub struct AppInfo<'a> {
+    pub gpu: &'a str,
     pub fps: f32,
-    pub clock: String,
+    pub clock: &'a str,
     pub admin: bool,
 }
 
@@ -53,7 +58,7 @@ fn fmt_unix_ms(ms: Option<u64>) -> String {
     }
 }
 
-pub fn draw(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
+pub fn draw(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo<'_>) {
     let (vw, vh) = ui.vp;
     // One-shot CRT sweep when a modal opens or closes (system event).
     let modal_now = v.modal.is_some();
@@ -99,141 +104,6 @@ pub fn draw(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
 }
 
 // ---------------------------------------------------------------------------
-// Title bar
-// ---------------------------------------------------------------------------
-
-/// Periodic cyberpunk pixel-distortion pulse for the title-bar brand block.
-/// Fires for about 0.62s every ~5.6s; returns 0 outside a burst and 0..1 inside.
-pub fn title_glitch(t: f32) -> f32 {
-    const PERIOD: f32 = 5.6;
-    const BURST: f32 = 0.62;
-    const LEAD: f32 = 1.15;
-    let phase = (t - LEAD).rem_euclid(PERIOD);
-    if phase >= BURST {
-        return 0.0;
-    }
-    let x = phase / BURST;
-    let env = (x * std::f32::consts::PI).sin().clamp(0.0, 1.0);
-    // Fast stutter so the distortion flickers instead of pulsing smoothly.
-    let stutter = 0.55 + 0.45 * ((t * 47.0).sin() * (t * 29.0 + 1.3).cos()).abs();
-    (env.powf(0.55) * stutter).clamp(0.0, 1.0)
-}
-
-fn draw_titlebar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
-    let w = ui.vp.0;
-    let t = ui.time;
-    ui.rect_grad(Rect::new(0.0, 0.0, w, TITLEBAR_H), rgb(8, 14, 26), rgb(5, 9, 17), 0.0);
-    ui.rect(Rect::new(0.0, TITLEBAR_H - 1.0, w, 1.0), alpha(CYAN, 0.22), 0.0);
-    let lx = ((t * 190.0) % (w + 320.0)) - 160.0;
-    ui.glow_box(Rect::new(lx, TITLEBAR_H - 2.0, 150.0, 2.0), alpha(CYAN, 0.8), 8.0, 0.45, 0.5);
-
-    // App mark: the static .ico mark brought to life on the title bar — a cyan
-    // diagonal and a magenta diagonal crossing in a white-hot core. It floats
-    // directly on the bar (no tile fill, no frame); glow, tube brightness and
-    // the core breathe out of phase.
-    let cx = 30.0;
-    let cy = TITLEBAR_H * 0.5;
-    let pulse = 0.5 + 0.5 * (t * 2.2).sin();
-    let pulse_b = 0.5 + 0.5 * (t * 2.2 + 2.1).sin();
-    let breath = 0.5 + 0.5 * (t * 1.5).sin();
-
-    // Soft two-tone aura.
-    ui.blob(
-        Rect::new(cx - 30.0, cy - 30.0, 60.0, 60.0),
-        alpha(rgb(26, 206, 218), 1.0),
-        0.14 + 0.10 * breath,
-    );
-    ui.blob(
-        Rect::new(cx - 25.0, cy - 25.0, 50.0, 50.0),
-        alpha(rgb(240, 82, 206), 1.0),
-        0.06 + 0.05 * pulse_b,
-    );
-
-    // Neon halos, then the two colored tubes and their inner highlights.
-    let glow_c = 0.08 + 0.06 * pulse;
-    let glow_m = 0.08 + 0.06 * pulse_b;
-    ui.line_rot(cx, cy, 23.4, 9.2, 0.7853982, alpha(rgb(32, 232, 240), glow_c));
-    ui.line_rot(cx, cy, 23.4, 9.2, -0.7853982, alpha(rgb(242, 88, 210), glow_m));
-    ui.line_rot(cx, cy, 21.8, 7.2, 0.7853982, alpha(rgb(58, 242, 246), glow_c * 1.3));
-    ui.line_rot(cx, cy, 21.8, 7.2, -0.7853982, alpha(rgb(250, 108, 218), glow_m * 1.3));
-
-    let c_line = mix(rgb(50, 233, 238), rgb(112, 251, 250), 0.35 + 0.4 * pulse);
-    let m_line = mix(rgb(230, 86, 204), rgb(255, 130, 228), 0.35 + 0.4 * pulse_b);
-    ui.line_rot(cx, cy, 20.4, 5.0, 0.7853982, c_line);
-    ui.line_rot(cx, cy, 20.4, 5.0, -0.7853982, m_line);
-    ui.line_rot(cx, cy, 17.4, 1.0, 0.7853982, alpha(rgb(226, 255, 254), 0.20 + 0.12 * pulse));
-    ui.line_rot(cx, cy, 17.4, 1.0, -0.7853982, alpha(rgb(255, 228, 249), 0.20 + 0.12 * pulse_b));
-
-    // White-hot flare where the arms cross.
-    ui.blob(
-        Rect::new(cx - 11.5, cy - 11.5, 23.0, 23.0),
-        alpha(rgb(214, 250, 255), 1.0),
-        0.45 + 0.22 * pulse,
-    );
-    ui.circle(cx, cy, 3.0 + 0.25 * pulse, mix(rgb(240, 252, 255), rgb(255, 255, 255), pulse));
-
-    ui.text(54.0, vcenter_y(cy - 1.0, FontKind::Brand, 21.0), FontKind::Brand, 21.0, rgb(238, 250, 255), "WSM");
-    let bw = ui.measure(FontKind::Brand, 21.0, "WSM");
-    let sub_x = 54.0 + bw + 10.0;
-    let sub = "// NEON SERVICE GRID";
-    ui.text(sub_x, vcenter_y(cy + 1.0, FontKind::Head, 12.0), FontKind::Head, 12.0, alpha(CYAN, 0.78), sub);
-    let sw = ui.measure(FontKind::Head, 12.0, sub);
-    // version tag
-    let ver = concat!("v", env!("CARGO_PKG_VERSION"));
-    let vx = sub_x + sw + 12.0;
-    let mut brand_right = sub_x + sw;
-    if vx + 44.0 < w * 0.42 {
-        ui.rect_border(Rect::new(vx, cy - 10.0, 46.0, 20.0), alpha(VIOLET, 0.2), alpha(VIOLET, 0.7), 1.0, 4.0);
-        ui.text_center(vx + 23.0, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(rgb(200, 190, 255), 0.95), ver);
-        brand_right = vx + 46.0;
-    }
-    // Admin badge
-    if info.admin {
-        let ax = vx + 56.0;
-        if ax + 70.0 < w * 0.45 {
-            let blink = 0.65 + 0.35 * (t * 2.6).sin();
-            ui.rect_border(Rect::new(ax, cy - 10.0, 70.0, 20.0), alpha(GREEN, 0.14), alpha(GREEN, 0.65), 1.0, 4.0);
-            ui.circle(ax + 11.0, cy, 2.8, alpha(GREEN, blink));
-            ui.text(ax + 19.0, vcenter_y(cy, FontKind::Mono, 10.5), FontKind::Mono, 10.5, alpha(GREEN, 0.95), "ADMIN");
-            brand_right = ax + 70.0;
-        }
-    }
-    // Pixel-distortion pulse covers the whole brand block (mark, wordmark,
-    // subtitle and tags) up to just before the ticker.
-    let fx_cap = (w * 0.42 - 6.0).max(60.0).min(w);
-    v.title_fx_w = (brand_right + 14.0).min(fx_cap);
-
-    // Center ticker.
-    let right_area = 3.0 * TITLEBAR_H;
-    let area = Rect::new(w * 0.42, 2.0, (w - right_area - 18.0 - w * 0.42).max(0.0), TITLEBAR_H - 4.0);
-    if area.w > 140.0 {
-        let ticker = "SYS.UPLINK :: SECURE CHANNEL :: SERVICE ORCHESTRATOR :: CYBER GRID ONLINE :: ";
-        let tick_w = ui.measure(FontKind::Mono, 11.0, ticker).max(1.0);
-        ui.push_clip(area);
-        let off = -((t * 48.0) % tick_w);
-        let mut x = area.x + off;
-        while x < area.right() {
-            ui.text(x, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(CYAN, 0.4), ticker);
-            x += tick_w;
-        }
-        ui.pop_clip();
-    }
-
-    // Window buttons.
-    let bw = TITLEBAR_H;
-    let bx = w - 3.0 * bw;
-    if ui.window_button("win:min", Rect::new(bx, 0.0, bw, TITLEBAR_H), 0) {
-        v.cmds.push(UiCmd::WindowMinimize);
-    }
-    if ui.window_button("win:max", Rect::new(bx + bw, 0.0, bw, TITLEBAR_H), 1) {
-        v.cmds.push(UiCmd::WindowMaximize);
-    }
-    if ui.window_button("win:close", Rect::new(bx + 2.0 * bw, 0.0, bw, TITLEBAR_H), 2) {
-        v.cmds.push(UiCmd::WindowClose);
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Sidebar
 // ---------------------------------------------------------------------------
 fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
@@ -266,7 +136,7 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         let chip = Rect::new(cx, y, tw + 24.0, 28.0);
         let selected = v.filter == f;
         let hovered = ui.hovered(chip);
-        let hov = ui.anim(&format!("chip:{label}"), if hovered { 1.0 } else { 0.0 });
+        let hov = ui.anim(anim_key("chip", label), if hovered { 1.0 } else { 0.0 });
         if selected {
             ui.rect_grad_border(chip, alpha(CYAN, 0.26), alpha(VIOLET, 0.16), alpha(CYAN, 0.9), 1.0, 14.0);
             ui.glow_box(chip, alpha(CYAN, 0.4), 10.0, 0.2, 14.0);
@@ -350,11 +220,11 @@ fn draw_sidebar(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
         if hovered {
             hover_row = Some(pos);
         }
-        let sel_k = ui.anim(&format!("rowsel:{}", svc.name), if is_sel { 1.0 } else { 0.0 });
-        let hov_k = ui.anim(&format!("rowhov:{}", svc.name), if hovered { 1.0 } else { 0.0 });
-        let press_k = ui.anim(&format!("rowpress:{}", svc.name), if hovered && ui.input.mouse_down { 1.0 } else { 0.0 });
+        let sel_k = ui.anim(anim_key("rowsel", &svc.name), if is_sel { 1.0 } else { 0.0 });
+        let hov_k = ui.anim(anim_key("rowhov", &svc.name), if hovered { 1.0 } else { 0.0 });
+        let press_k = ui.anim(anim_key("rowpress", &svc.name), if hovered && ui.input.mouse_down { 1.0 } else { 0.0 });
         let clicked_row = hovered && ui.input.clicked && !is_sel;
-        let click_k = ui.pulse_key(&format!("rowclick:{}", svc.name), clicked_row, 0.34);
+        let click_k = ui.pulse_key(anim_key("rowclick", &svc.name), clicked_row, 0.34);
 
         // Row background (contracts slightly while pressed).
         let row_d = row.inset(press_k * 1.2, press_k * 0.6);
@@ -505,7 +375,7 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     let back_r = Rect::new(x0, y - 3.0, 36.0, 36.0);
     {
         let hovered = ui.hovered(back_r);
-        let hov = ui.anim("hov:detail:back", if hovered { 1.0 } else { 0.0 });
+        let hov = ui.anim(anim_key("hov", "detail:back"), if hovered { 1.0 } else { 0.0 });
         if hov > 0.02 {
             ui.rect_border(back_r, alpha(CYAN, 0.14 * hov), alpha(CYAN, 0.6 * hov), 1.0, 8.0);
             ui.glow_box(back_r, alpha(CYAN, 0.4), 9.0, 0.28 * hov, 8.0);
@@ -718,12 +588,12 @@ fn draw_detail(ui: &mut Ui<'_>, v: &mut View, r: Rect) {
     for (i, (cn, en)) in tab_labels.iter().enumerate() {
         let tr = Rect::new(x0 + i as f32 * tab_w, tabs_y, tab_w, TABBAR_H);
         let hovered = ui.hovered(tr);
-        let hov = ui.anim(&format!("tab:{i}"), if hovered { 1.0 } else { 0.0 });
+        let hov = ui.anim(anim_key_num("tab", i), if hovered { 1.0 } else { 0.0 });
         let active = (v.tab as f32 - i as f32).abs() < 0.5;
-        let active_k = ui.anim(&format!("tabsel:{i}"), if active { 1.0 } else { 0.0 });
-        let press = ui.anim(&format!("tabpress:{i}"), if hovered && ui.input.mouse_down { 1.0 } else { 0.0 });
+        let active_k = ui.anim(anim_key_num("tabsel", i), if active { 1.0 } else { 0.0 });
+        let press = ui.anim(anim_key_num("tabpress", i), if hovered && ui.input.mouse_down { 1.0 } else { 0.0 });
         let clicked_tab = hovered && ui.input.clicked && v.tab != i;
-        let fx = ui.pulse_key(&format!("tabclick:{i}"), clicked_tab, 0.30);
+        let fx = ui.pulse_key(anim_key_num("tabclick", i), clicked_tab, 0.30);
         let lift = hov * 0.6 - press * 0.9;
         let trr = tr.inset(-lift, -lift * 0.4);
         if active_k > 0.01 {
@@ -853,7 +723,7 @@ fn draw_overview(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Service
     for (i, (tag, cn, val, col, fk)) in cards.iter().enumerate() {
         let r = Rect::new(x + i as f32 * (card_w + gap), y, card_w, card_h);
         let hovered = ui.hovered(r);
-        let hov = ui.anim(&format!("stat:{i}"), if hovered { 1.0 } else { 0.0 });
+        let hov = ui.anim(anim_key_num("stat", i), if hovered { 1.0 } else { 0.0 });
         ui.rect(r, alpha(rgb(14, 25, 42), 0.9), 8.0);
         ui.rect_border(r, [0.0; 4], alpha(*col, 0.22 + 0.35 * hov), 1.0, 8.0);
         if hov > 0.02 {
@@ -1126,7 +996,7 @@ fn draw_logs(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &ServiceDeta
         let r = Rect::new(sx, y, sw, 34.0);
         let selected = v.log_stream == val;
         let hovered = ui.hovered(r);
-        let hov = ui.anim(&format!("logseg:{val}"), if hovered { 1.0 } else { 0.0 });
+        let hov = ui.anim(anim_key_num("logseg", val as usize), if hovered { 1.0 } else { 0.0 });
         if selected {
             ui.rect_grad_border(r, alpha(CYAN, 0.24), alpha(VIOLET, 0.14), alpha(CYAN, 0.9), 1.0, 5.0);
         } else {
@@ -1235,7 +1105,7 @@ fn line_key(line: &str) -> String {
 // ---------------------------------------------------------------------------
 // Status bar
 // ---------------------------------------------------------------------------
-fn draw_statusbar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo, r: Rect) {
+fn draw_statusbar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo<'_>, r: Rect) {
     ui.rect(r, alpha(rgb(4, 8, 15), 0.95), 0.0);
     ui.rect(Rect::new(r.x, r.y, r.w, 1.0), alpha(CYAN, 0.16), 0.0);
     let cy = r.cy();
@@ -1255,116 +1125,6 @@ fn draw_statusbar(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo, r: Rect) {
     let ax = fx - fw - 18.0;
     let acol = if info.admin { GREEN } else { AMBER };
     ui.text_right(ax, vcenter_y(cy, FontKind::Mono, 11.0), FontKind::Mono, 11.0, alpha(acol, 0.95), if info.admin { "ADMIN ▲" } else { "STANDARD USER" });
-}
-
-// ---------------------------------------------------------------------------
-// Ambient random FX overlay
-// ---------------------------------------------------------------------------
-fn fx_hash(seed: u32, k: u32) -> f32 {
-    let mut x = seed ^ k.wrapping_mul(0x9E37_79B9).wrapping_add(0x85EB_CA6B);
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7FEB_352D);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846C_A68B);
-    x ^= x >> 16;
-    (x & 0x00FF_FFFF) as f32 / 16_777_216.0
-}
-
-fn fx_color(i: u8) -> C {
-    match i % 4 {
-        0 => CYAN,
-        1 => MAGENTA,
-        2 => VIOLET,
-        _ => mix(GREEN, CYAN, 0.22),
-    }
-}
-
-fn fx_corners(ui: &mut Ui<'_>, r: Rect, len: f32, thick: f32, col: C) {
-    ui.line(r.x, r.y, r.x + len, r.y, thick, col);
-    ui.line(r.x, r.y, r.x, r.y + len, thick, col);
-    ui.line(r.right(), r.y, r.right() - len, r.y, thick, col);
-    ui.line(r.right(), r.y, r.right(), r.y + len, thick, col);
-    ui.line(r.x, r.bottom(), r.x + len, r.bottom(), thick, col);
-    ui.line(r.x, r.bottom(), r.x, r.bottom() - len, thick, col);
-    ui.line(r.right(), r.bottom(), r.right() - len, r.bottom(), thick, col);
-    ui.line(r.right(), r.bottom(), r.right(), r.bottom() - len, thick, col);
-}
-
-fn fx_digit(seed: u32, salt: u32, slot: u32, target: u32, settled: bool) -> u32 {
-    if settled {
-        target
-    } else {
-        ((fx_hash(seed.wrapping_add(salt.wrapping_mul(2_654_435_761)), slot) * 10.0) as u32) % 10
-    }
-}
-
-fn draw_ambient_fx(ui: &mut Ui<'_>, v: &View, vw: f32, vh: f32) {
-    for e in &v.ambient.events {
-        let env = e.envelope();
-        if env <= 0.01 {
-            continue;
-        }
-        let p = e.progress();
-        let c = fx_color(e.color);
-        let hw = e.w * 0.5;
-        let hh = e.h * 0.5;
-        let x = e.x.clamp(hw + 24.0, (vw - hw - 24.0).max(hw + 24.0));
-        let y = e.y.clamp(hh + 24.0, (vh - hh - 24.0).max(hh + 24.0));
-        match e.kind {
-            AmbientKind::Glitch => {
-                // The composite shader performs the actual tear / pixelation /
-                // RGB split inside this rect; the UI adds framing accents.
-                let r = Rect::new(x - hw, y - hh, e.w, e.h);
-                fx_corners(ui, r, 10.0, 1.4, alpha(c, 0.6 * env));
-                let fr = (e.age * 18.0) as u32;
-                for k in 0..5u32 {
-                    let r1 = fx_hash(e.seed, k * 3 + fr * 17);
-                    let r2 = fx_hash(e.seed, k * 5 + fr * 29 + 1);
-                    let r3 = fx_hash(e.seed, k * 7 + fr * 13 + 2);
-                    let bw = r.w * (0.18 + 0.34 * r3);
-                    let bx = r.x + r1 * (r.w - bw);
-                    let by = r.y + r2 * (r.h - 3.0);
-                    let bh = 1.2 + r3 * 2.2;
-                    let bc = if k % 2 == 0 { c } else { mix(c, WHITE, 0.5) };
-                    ui.rect(Rect::new(bx, by, bw, bh), alpha(bc, 0.5 * env), 0.0);
-                }
-                ui.glow_box(Rect::new(r.x + r.w * 0.2, r.y + r.h * 0.4, r.w * 0.5, 2.0), alpha(c, 0.5), 8.0, 0.16 * env, 1.0);
-            }
-            AmbientKind::DataReadout => {
-                let r = Rect::new(x - hw, y - hh, e.w, e.h);
-                ui.rect(r, alpha(rgb(6, 14, 26), 0.82 * env), 6.0);
-                ui.rect_border(r, alpha(rgb(8, 22, 38), 0.5 * env), alpha(c, 0.55 * env), 1.0, 6.0);
-                ui.glow_box(r, alpha(c, 0.38), 12.0, 0.16 * env, 6.0);
-                fx_corners(ui, r.inset(5.0, 5.0), 8.0, 1.2, alpha(mix(c, WHITE, 0.3), 0.6 * env));
-                ui.rect(Rect::new(r.x, r.y + 7.0, 2.5, (e.h - 14.0) * (0.35 + 0.5 * env)), alpha(c, 0.9 * env), 1.2);
-                let settled = ((p - 0.06) / 0.42).clamp(0.0, 1.0) >= 0.999;
-                let salt = (e.age * 22.0) as u32;
-                let hdr = format!("SYS//{:04X} :: LIVE", e.seed & 0xFFFF);
-                ui.text(r.x + 12.0, r.y + 5.0, FontKind::Mono, 9.5, alpha(c, 0.85 * env), &hdr);
-                let lat = 8 + (e.seed % 73);
-                let sync = 78 + (e.seed >> 7) % 22;
-                let frac = (e.seed >> 3) % 10;
-                let l0 = fx_digit(e.seed, salt, 1, lat / 10, settled);
-                let l1 = fx_digit(e.seed, salt, 2, lat % 10, settled);
-                let s0 = fx_digit(e.seed, salt, 3, sync / 10, settled);
-                let s1 = fx_digit(e.seed, salt, 4, sync % 10, settled);
-                let f0 = fx_digit(e.seed, salt, 5, frac, settled);
-                let line = format!("LAT {}{}ms  SYNC {}{}.{}%", l0, l1, s0, s1, f0);
-                ui.text_clip(r.x + 12.0, r.y + 19.0, FontKind::Mono, 11.5, alpha(mix(c, WHITE, 0.35), env), &line, e.w - 22.0);
-                let settle = ((p - 0.06) / 0.42).clamp(0.0, 1.0);
-                let track = Rect::new(r.x + 12.0, r.bottom() - 9.0, e.w - 24.0, 3.0);
-                ui.rect(track, alpha(c, 0.16 * env), 1.0);
-                let fw = track.w * (0.18 + 0.82 * settle);
-                ui.rect(Rect::new(track.x, track.y, fw, track.h), alpha(c, 0.85 * env), 1.0);
-                ui.glow_box(Rect::new(track.x, track.y, fw, track.h), alpha(c, 0.5), 7.0, 0.25 * env, 1.0);
-                let sweep = (e.age * 0.42 + fx_hash(e.seed, 9)) % 1.0;
-                let sx = r.x + 10.0 + sweep * (e.w - 20.0);
-                ui.push_clip(r.inset(1.0, 1.0));
-                ui.glow_box(Rect::new(sx - 1.0, r.y + 4.0, 2.0, e.h - 8.0), alpha(c, 0.45), 8.0, 0.22 * env, 1.0);
-                ui.pop_clip();
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------

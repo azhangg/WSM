@@ -1,5 +1,4 @@
 //! UI state (View) shared between the screens and the app orchestrator.
-#![allow(dead_code)]
 
 use std::collections::VecDeque;
 
@@ -44,7 +43,6 @@ pub struct Toast {
 #[derive(Clone, Debug)]
 pub enum UiCmd {
     Action(BackendAction),
-    Refresh,
     Burst { x: f32, y: f32, count: u32, color: f32, power: f32, radius: f32 },
     Glitch(f32),
     Copy(String),
@@ -524,7 +522,6 @@ pub struct View {
     pub log_err: Vec<String>,
     pub log_host: Vec<String>,
     pub backend_online: bool,
-    pub admin: bool,
     // selection & sidebar
     pub selected: Option<String>,
     pub search: String,
@@ -567,7 +564,6 @@ pub struct View {
     pub dim: f32,
     pub dim_target: f32,
     pub last_burst: (f32, f32, f32, f32), // x, y, w, h of the last clicked control
-    pub prev_visible_count: usize,
     pub scroll_selected_pulse: f32,
     /// Random ambient FX scheduler (non-CRT effects only).
     pub ambient: fx::AmbientState,
@@ -577,14 +573,12 @@ pub struct View {
     pub crt_title: fx::CrtPulse,
     pub crt_title_rect: [f32; 4],
     pub crt_sys: fx::CrtPulse,
-    /// Transient additive bloom boost (decays back to zero).
-    pub bloom_pulse: f32,
     /// Tracks modal open/close transitions to fire a one-shot CRT pulse.
     pub modal_was_open: bool,
 }
 
 impl View {
-    pub fn new(admin: bool) -> Self {
+    pub fn new() -> Self {
         Self {
             services: Vec::new(),
             visible: Vec::new(),
@@ -594,7 +588,6 @@ impl View {
             log_err: Vec::new(),
             log_host: Vec::new(),
             backend_online: true,
-            admin,
             selected: None,
             search: String::new(),
             filter: Filter::All,
@@ -628,14 +621,12 @@ impl View {
             dim: 0.0,
             dim_target: 0.0,
             last_burst: (0.0, 0.0, 0.0, 0.0),
-            prev_visible_count: 0,
             scroll_selected_pulse: 0.0,
             ambient: fx::AmbientState::new(fx::seed_from_time()),
             title_key: String::new(),
             crt_title: fx::CrtPulse::default(),
             crt_title_rect: [0.0; 4],
             crt_sys: fx::CrtPulse::default(),
-            bloom_pulse: 0.0,
             modal_was_open: false,
         }
     }
@@ -785,10 +776,6 @@ impl View {
         });
     }
 
-    pub fn close_modal(&mut self) {
-        self.modal = None;
-    }
-
     /// Apply the result of the native executable picker to the install wizard.
     /// A `None` (cancelled dialog) or a different modal leaves everything untouched.
     pub fn apply_exe_pick(&mut self, path: Option<std::path::PathBuf>) {
@@ -817,10 +804,6 @@ impl View {
         self.scroll_selected_pulse = (self.scroll_selected_pulse - dt * 2.0).max(0.0);
         self.crt_title.tick(dt);
         self.crt_sys.tick(dt);
-        self.bloom_pulse *= (-dt * 2.6).exp();
-        if self.bloom_pulse < 0.001 {
-            self.bloom_pulse = 0.0;
-        }
     }
 }
 
@@ -972,7 +955,7 @@ mod tests {
 
     #[test]
     fn exe_pick_updates_install_draft_only() {
-        let mut v = View::new(true);
+        let mut v = View::new();
         // No modal: nothing happens.
         v.apply_exe_pick(Some(std::path::PathBuf::from("C:\\tools\\app.exe")));
         assert!(v.modal.is_none());

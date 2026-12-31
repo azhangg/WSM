@@ -9,25 +9,31 @@ use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
 
-use crate::backend::{self, ActionKind, BackendAction, BackendHandle, BackendMsg};
+use crate::backend::{self, ActionKind, BackendHandle, BackendMsg};
 use crate::fonts::TextSystem;
 use crate::fx::{self, AmbientKind};
 use crate::gfx::{BurstRequest, DrawList, FrameInfo, Gfx};
 use crate::platform;
 use crate::screens::{self, AppInfo};
-use crate::ui::{EditState, Key as UiKey, RawInput, ScrollDrag, Ui};
+use crate::ui::{EditState, Key as UiKey, RawInput, ScrollDrag, Ui, UiScratch};
 use crate::view::{ConfirmAction, ConfirmDraft, EditDraft, InstallDraft, Modal, ToastKind, UiCmd, View};
+
+mod demo;
+mod input;
+
+pub use demo::DemoOptions;
 
 pub struct UiState {
     pub focus: Option<String>,
     pub edits: HashMap<String, EditState>,
-    pub anims: HashMap<String, f32>,
+    pub anims: HashMap<u64, f32>,
     pub scroll_drag: Option<ScrollDrag>,
+    pub scratch: UiScratch,
 }
 
 impl UiState {
@@ -37,20 +43,9 @@ impl UiState {
             edits: HashMap::new(),
             anims: HashMap::new(),
             scroll_drag: None,
+            scratch: UiScratch::default(),
         }
     }
-}
-
-/// Launch intent: used by CLI shortcuts (`wsm install`, `wsm edit [name]`, ...)
-/// and by the scripted `--demo-*` flags for automated screenshots.
-#[derive(Clone, Debug, Default)]
-pub struct DemoOptions {
-    pub select: Option<String>,
-    pub tab: Option<usize>,
-    pub modal: Option<String>,
-    pub log_stream: Option<u8>,
-    /// Fill the install wizard with sample data (screenshots only).
-    pub prefill: bool,
 }
 
 pub struct App {
@@ -92,6 +87,12 @@ pub struct App {
     /// Debug/screenshot helper: repeatedly fire a CRT pulse (WSM_DEMO_CRT:
     /// "1" = full-window system pulse, "title" = big-title region pulse).
     demo_crt: u8,
+    /// Cached status-bar labels (refreshed only on startup / second tick).
+    gpu_label: String,
+    clock_label: String,
+    clock_sec: i64,
+    /// Reused command buffer for draining `view.cmds` without per-frame allocs.
+    cmd_buf: Vec<UiCmd>,
 }
 
 impl App {
@@ -102,12 +103,8 @@ impl App {
         let fx_forced = std::env::var("WSM_DEMO_FX")
             .ok()
             .and_then(|s| AmbientKind::from_name(&s));
-        let demo_crt = match std::env::var("WSM_DEMO_CRT") {
-            Ok(v) if matches!(v.to_ascii_lowercase().as_str(), "title" | "big" | "2") => 2,
-            Ok(_) => 1,
-            Err(_) => 0,
-        };
-        let mut view = View::new(admin);
+        let demo_crt = demo::demo_crt_from_env();
+        let mut view = View::new();
         view.ambient.set_forced(fx_forced);
         Self {
             demo,
@@ -142,6 +139,10 @@ impl App {
             esc_guard_frames: 0,
             last_click: None,
             demo_crt,
+            gpu_label: String::new(),
+            clock_label: String::new(),
+            clock_sec: i64::MIN,
+            cmd_buf: Vec::new(),
         }
     }
 
@@ -162,7 +163,6 @@ impl App {
     fn handle_cmd(&mut self, cmd: UiCmd, window: &Arc<Window>, event_loop: &ActiveEventLoop) {
         match cmd {
             UiCmd::Action(a) => self.backend.action(a),
-            UiCmd::Refresh => self.backend.refresh(),
             UiCmd::Burst { x, y, count, color, power, radius } => self.push_burst(x, y, count, color, power, radius),
             UiCmd::Glitch(g) => {
                 self.view.glitch = self.view.glitch.max(g);
@@ -415,103 +415,7 @@ impl App {
             }
         }
 
-        // ---- launch intent: CLI shortcuts (`wsm install`, `wsm edit [name]`) and
-        // scripted `--demo-*` states for automated screenshots ----
-        if self.demo.select.is_some() || self.demo.tab.is_some() || self.demo.modal.is_some() {
-            if self.demo_phase == 0 && self.frame_count >= 8 {
-                let mut ready = true;
-                let mut desired_select = self.demo.select.clone();
-                if desired_select.is_none() && self.demo.modal.as_deref() == Some("edit") {
-                    // `wsm edit` without a service name edits the first listed service.
-                    if let Some(first) = self.view.visible.first().copied() {
-                        desired_select = Some(self.view.services[first].name.clone());
-                    } else if self.snapshot_arrived {
-                        // Empty service list: nothing to edit.
-                        self.demo_phase = 1;
-                        ready = false;
-                    } else {
-                        ready = false; // wait for the first snapshot
-                    }
-                }
-                if ready {
-                    self.demo_phase = 1;
-                    if let Some(name) = desired_select {
-                        self.view.select(Some(name));
-                    }
-                    if let Some(tab) = self.demo.tab {
-                        self.view.tab = tab.min(2);
-                        self.view.tab_anim = tab.min(2) as f32;
-                    }
-                    if let Some(ls) = self.demo.log_stream {
-                        self.view.log_stream = ls;
-                    }
-                }
-            } else if self.demo_phase == 1 && self.frame_count >= 20 {
-                let mut done = true;
-                match self.demo.modal.as_deref() {
-                    Some("install") => {
-                        let mut d = if self.demo.prefill {
-                            let mut d = InstallDraft::new();
-                            d.name = "NeonWorker".into();
-                            d.desc = "赛博朋克风后台任务宿主（WSM 托管示例）".into();
-                            d.exe = std::env::current_exe()
-                                .ok()
-                                .and_then(|p| p.parent().map(|d| d.join("wsm-test-child.exe")))
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            d.args = "--spam 500 --stderr".into();
-                            d.dir = std::env::current_exe()
-                                .ok()
-                                .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
-                                .unwrap_or_default();
-                            d.step = self.demo.tab.unwrap_or(0).min(2);
-                            d.sync_name();
-                            d
-                        } else {
-                            InstallDraft::new()
-                        };
-                        let _ = &mut d;
-                        self.view.modal = Some(Modal::Install(d));
-                    }
-                    Some("edit") => {
-                        let want = self.view.selected.clone();
-                        let matching = match (&want, &self.view.detail) {
-                            (Some(name), Some(detail)) => &detail.name == name,
-                            _ => false,
-                        };
-                        if matching {
-                            if let Some(detail) = &self.view.detail {
-                                self.view.modal = Some(Modal::Edit(EditDraft::from_detail(detail)));
-                            }
-                        } else {
-                            done = false;
-                        }
-                        if !done && self.frame_count > 200 {
-                            self.view.push_toast(ToastKind::Info, "没有可编辑的服务：列表为空或服务不存在");
-                            done = true;
-                        }
-                    }
-                    Some("confirm") => {
-                        if let Some(name) = self.view.selected.clone() {
-                            self.view.modal = Some(Modal::Confirm(ConfirmDraft {
-                                title: "卸载宿主服务".into(),
-                                message: format!("确认停止并删除服务 {name} ？"),
-                                detail: "将删除 Windows 服务注册、WSM 宿主配置与运行时状态；日志文件可选保留。".into(),
-                                confirm_label: "确认卸载".into(),
-                                danger: true,
-                                action: ConfirmAction::Uninstall { name, purge_logs: false },
-                                busy: false,
-                                error: None,
-                            }));
-                        }
-                    }
-                    _ => {}
-                }
-                if done {
-                    self.demo_phase = 2;
-                }
-            }
-        }
+        self.step_demo();
 
         // Global shortcuts.
         let ctrl = self.mods.control_key();
@@ -543,6 +447,15 @@ impl App {
         self.view.tick(dt);
         self.view.cmds.clear();
 
+        // Refresh the wall-clock label at most once per second.
+        let sec = chrono::Local::now().timestamp();
+        if sec != self.clock_sec {
+            self.clock_sec = sec;
+            self.clock_label = chrono::Local::now().format("%H:%M:%S").to_string();
+        }
+
+        self.maybe_fire_demo_crt(dt);
+
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
@@ -552,27 +465,17 @@ impl App {
         let (vw, vh) = gfx.logical_size();
         gfx.scale = self.scale;
         text.scale = self.scale;
-        let gpu_label = format!("GPU {} // {}", gfx.info.backend, gfx.info.name);
 
         // ---- ambient random FX scheduler ----
         let fx_area = if self.view.modal.is_none() { Some(fx::content_area(vw, vh)) } else { None };
         let _ = self.view.ambient.tick(dt, fx_area, self.time);
-        // Debug helper for visual verification: fire a CRT pulse every 0.4s.
-        if self.demo_crt > 0 && (self.time / 0.4).floor() != ((self.time - dt).max(0.0) / 0.4).floor() {
-            let seed = self.time * 13.0;
-            if self.demo_crt == 2 {
-                self.view.crt_title.trigger(0.44, 0.9, seed);
-            } else {
-                self.view.trigger_system_crt(0.95, seed);
-            }
-        }
 
         // ---- build the UI ----
         self.dl.clear();
         let info = AppInfo {
-            gpu: gpu_label,
+            gpu: &self.gpu_label,
             fps: self.fps,
-            clock: chrono::Local::now().format("%H:%M:%S").to_string(),
+            clock: &self.clock_label,
             admin: self.admin,
         };
         {
@@ -581,19 +484,17 @@ impl App {
                 &mut self.dl,
                 &self.input,
                 (vw, vh),
-                self.scale,
                 dt,
                 self.time,
                 &mut self.ui_state.focus,
                 &mut self.ui_state.anims,
                 &mut self.ui_state.edits,
                 &mut self.ui_state.scroll_drag,
+                &mut self.ui_state.scratch,
             );
             screens::draw(&mut ui, &mut self.view, &info);
             let focus_clicked = ui.focus_clicked;
-            let consumed_enter = ui.consumed_enter;
             drop(ui);
-            let _ = consumed_enter;
             if self.input.clicked && !focus_clicked && self.view.modal.is_none() {
                 self.ui_state.focus = None;
                 self.input.preedit = None;
@@ -607,11 +508,13 @@ impl App {
             self.ime_on = ime_should;
         }
 
-        // ---- consume UI commands ----
-        let cmds: Vec<UiCmd> = self.view.cmds.drain(..).collect();
-        for cmd in cmds {
+        // ---- consume UI commands (reuse the command buffer across frames) ----
+        std::mem::swap(&mut self.view.cmds, &mut self.cmd_buf);
+        let mut cmds = std::mem::take(&mut self.cmd_buf);
+        for cmd in cmds.drain(..) {
             self.handle_cmd(cmd, &window, event_loop);
         }
+        self.cmd_buf = cmds;
 
         // ---- keep backend selection in sync ----
         if self.backend_selected != self.view.selected {
@@ -670,7 +573,7 @@ impl App {
             fx3,
             crt,
             crt_rect,
-            bloom: base_bloom + self.view.bloom_pulse,
+            bloom: base_bloom,
             dim: 0.0,
             bursts: &bursts,
         };
@@ -713,10 +616,10 @@ impl App {
             }
         }
         // ---- optional screenshot (used for automated visual verification) ----
-        if let Some(path) = self.screenshot_path.clone() {
+        if let Some(path) = self.screenshot_path.as_deref() {
             if !self.screenshot_done && self.frame_count >= 58 {
                 self.screenshot_done = true;
-                let res = gfx.save_screenshot(text, &self.dl, &frame, &path);
+                let res = gfx.save_screenshot(text, &self.dl, &frame, path);
                 wsm_core::registry::host_log("_gui", &format!("screenshot {:?} -> {:?}", path, res));
                 event_loop.exit();
             }
@@ -763,6 +666,7 @@ impl ApplicationHandler for App {
         platform::install_hittest(hwnd);
         match Gfx::new(window.clone()) {
             Ok((gfx, text)) => {
+                self.gpu_label = format!("GPU {} // {}", gfx.info.backend, gfx.info.name);
                 self.gfx = Some(gfx);
                 self.text = Some(text);
             }
@@ -800,115 +704,14 @@ impl ApplicationHandler for App {
                     gfx.resize(sz.width, sz.height, self.scale);
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                self.input.mouse = (position.x as f32 / self.scale, position.y as f32 / self.scale);
-            }
-            WindowEvent::CursorLeft { .. } => {
-                // While a button is held the window keeps mouse capture, so keep
-                // the last pointer position for drag-selection auto-scroll.
-                if !self.input.mouse_down {
-                    self.input.mouse = (-1000.0, -1000.0);
-                }
-            }
-            WindowEvent::MouseInput { state, button, .. } => match button {
-                MouseButton::Left => {
-                    if state == ElementState::Pressed {
-                        let now = Instant::now();
-                        let pos = self.input.mouse;
-                        let seq = match self.last_click {
-                            Some((t, p, n))
-                                if now.duration_since(t).as_secs_f64()
-                                    <= platform::double_click_secs()
-                                    && (p.0 - pos.0).abs() <= 5.0
-                                    && (p.1 - pos.1).abs() <= 5.0 =>
-                            {
-                                if n >= 3 { 1 } else { n + 1 }
-                            }
-                            _ => 1,
-                        };
-                        self.last_click = Some((now, pos, seq));
-                        self.input.press_pos = pos;
-                        self.input.click_count = seq;
-                        self.input.mouse_down = true;
-                        self.input.clicked = true;
-                    } else {
-                        self.input.mouse_down = false;
-                        self.input.released = true;
-                    }
-                }
-                MouseButton::Right => {
-                    if state == ElementState::Pressed {
-                        self.input.right_clicked = true;
-                    }
-                }
-                _ => {}
-            },
-            WindowEvent::MouseWheel { delta, .. } => {
-                self.input.wheel += match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => (p.y as f32) / 48.0,
-                };
-            }
-            WindowEvent::ModifiersChanged(m) => {
-                self.mods = m.state();
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if std::env::var_os("WSM_KEYLOG").is_some() {
-                    use std::io::Write as _;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("C:\\ProgramData\\WSM\\keylog.txt") {
-                        let _ = writeln!(f, "{:?} state={:?} text={:?}", event.logical_key, event.state, event.text);
-                    }
-                }
-                if event.state == ElementState::Pressed {
-                    match &event.logical_key {
-                        Key::Named(NamedKey::Enter) => self.input.keys.push(UiKey::Enter),
-                        Key::Named(NamedKey::Escape) => self.input.keys.push(UiKey::Escape),
-                        Key::Named(NamedKey::Tab) => self.input.keys.push(UiKey::Tab),
-                        Key::Named(NamedKey::Backspace) => self.input.keys.push(UiKey::Backspace),
-                        Key::Named(NamedKey::Delete) => self.input.keys.push(UiKey::Delete),
-                        Key::Named(NamedKey::ArrowLeft) => self.input.keys.push(UiKey::Left),
-                        Key::Named(NamedKey::ArrowRight) => self.input.keys.push(UiKey::Right),
-                        Key::Named(NamedKey::ArrowUp) => self.input.keys.push(UiKey::Up),
-                        Key::Named(NamedKey::ArrowDown) => self.input.keys.push(UiKey::Down),
-                        Key::Named(NamedKey::Home) => self.input.keys.push(UiKey::Home),
-                        Key::Named(NamedKey::End) => self.input.keys.push(UiKey::End),
-                        Key::Named(NamedKey::F5) => self.input.keys.push(UiKey::F5),
-                        Key::Named(NamedKey::PageUp) => self.input.keys.push(UiKey::PageUp),
-                        Key::Named(NamedKey::PageDown) => self.input.keys.push(UiKey::PageDown),
-                        Key::Named(NamedKey::Space) => {
-                            if !self.mods.control_key() {
-                                self.input.text.push(' ');
-                            }
-                        }
-                        Key::Character(s) => {
-                            self.input.text.push_str(s);
-                        }
-                        _ => {}
-                    }
-                    if let Some(t) = &event.text {
-                        if let Key::Named(NamedKey::Space) = &event.logical_key {
-                            let _ = t;
-                        }
-                    }
-                }
-            }
-            WindowEvent::Ime(ime) => match ime {
-                Ime::Commit(s) => self.input.text.push_str(&s),
-                Ime::Preedit(s, _) => {
-                    self.input.preedit = if s.is_empty() { None } else { Some(s) };
-                }
-                _ => {}
-            },
-            WindowEvent::Focused(focused) => {
-                if !focused {
-                    self.input.mouse_down = false;
-                    self.input.preedit = None;
-                    self.last_click = None;
-                    for st in self.ui_state.edits.values_mut() {
-                        st.dragging = false;
-                    }
-                }
-            }
+            WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position),
+            WindowEvent::CursorLeft { .. } => self.on_cursor_left(),
+            WindowEvent::MouseInput { state, button, .. } => self.on_mouse_input(state, button),
+            WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
+            WindowEvent::ModifiersChanged(m) => self.on_modifiers_changed(m.state()),
+            WindowEvent::KeyboardInput { event, .. } => self.on_keyboard_input(event),
+            WindowEvent::Ime(ime) => self.on_ime(ime),
+            WindowEvent::Focused(focused) => self.on_focus_changed(focused),
             WindowEvent::RedrawRequested => {
                 self.draw_frame(event_loop);
             }
@@ -936,6 +739,3 @@ impl ApplicationHandler for App {
         }
     }
 }
-
-#[allow(dead_code)]
-fn unused_confirm(_: &ConfirmAction, _: &BackendAction, _: &Modal) {}

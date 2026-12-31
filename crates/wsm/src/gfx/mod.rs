@@ -1,6 +1,5 @@
 //! GPU renderer: background, compute particles, SDF UI primitives, text,
 //! HDR bloom chain and final composite (with glitch / scanlines / vignette).
-#![allow(dead_code)]
 
 use std::sync::Arc;
 
@@ -187,7 +186,6 @@ pub struct GpuInfo {
 }
 
 struct BloomLevel {
-    size: (u32, u32),
     _tex: wgpu::Texture,
     view: wgpu::TextureView,
     _tmp_tex: wgpu::Texture,
@@ -208,7 +206,6 @@ pub struct Gfx {
     pub phys_w: u32,
     pub phys_h: u32,
     pub info: GpuInfo,
-    pub has_surface: bool,
 
     globals: Globals,
     globals_buf: wgpu::Buffer,
@@ -925,7 +922,6 @@ impl Gfx {
             phys_w: w,
             phys_h: h,
             info,
-            has_surface: true,
             globals,
             globals_buf,
             globals_bg,
@@ -981,7 +977,6 @@ impl Gfx {
             let bg_h = tex_bg(d, &self.blur_bgl, &self.sampler, src_view);
             let bg_v = tex_bg(d, &self.blur_bgl, &self.sampler, &tmp_view);
             levels.push(BloomLevel {
-                size: (lw, lh),
                 _tex: tex,
                 view,
                 _tmp_tex: tmp_tex,

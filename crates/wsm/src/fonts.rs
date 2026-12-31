@@ -151,8 +151,137 @@ struct Glyph {
     advance: f32, // physical px
 }
 
-pub struct TextSystem {
+/// Sentinel stored in `slot_cache` for characters no font can render.
+const NO_SLOT: u8 = u8::MAX;
+
+/// Key for the string-width cache: font kind, physical px, scale bits, FNV-1a
+/// hash and byte length. The cached string is compared on hit, so a hash
+/// collision can never return a wrong width.
+type StrWidthKey = (u8, u16, u32, u64, u32);
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Hot-path text metrics: resolves fallback slots once and caches per-glyph
+/// advances plus whole-string widths so repeated labels never touch fontdue.
+struct GlyphMetrics {
     fonts: Fonts,
+    /// (kind, char) -> slot index (or `NO_SLOT` when the glyph is missing).
+    slot_cache: HashMap<(FontKind, char), u8>,
+    /// (kind, char, physical px) -> physical advance in px.
+    width_cache: HashMap<(FontKind, char, u16), f32>,
+    /// Whole-string widths (logical px) for the current scale.
+    text_width_cache: HashMap<StrWidthKey, (Box<str>, f32)>,
+    text_width_scale: f32,
+}
+
+impl GlyphMetrics {
+    fn new(fonts: Fonts) -> Self {
+        Self {
+            fonts,
+            slot_cache: HashMap::new(),
+            width_cache: HashMap::new(),
+            text_width_cache: HashMap::new(),
+            text_width_scale: f32::NAN,
+        }
+    }
+
+    fn resolve_slot(&mut self, kind: FontKind, ch: char) -> u8 {
+        if let Some(&slot) = self.slot_cache.get(&(kind, ch)) {
+            return slot;
+        }
+        let mut found = NO_SLOT;
+        for &slot in kind.slots() {
+            if self.fonts.slots[slot as usize].lookup_glyph_index(ch) != 0 {
+                found = slot;
+                break;
+            }
+        }
+        self.slot_cache.insert((kind, ch), found);
+        found
+    }
+
+    /// Physical glyph advance (px) without rasterizing; identical to
+    /// `Metrics::advance_width` produced by `glyph_slot`.
+    fn glyph_advance(&mut self, kind: FontKind, ch: char, px: u16) -> f32 {
+        if let Some(&w) = self.width_cache.get(&(kind, ch, px)) {
+            return w;
+        }
+        let slot = self.resolve_slot(kind, ch);
+        let w = if slot != NO_SLOT {
+            self.fonts.slots[slot as usize]
+                .metrics(ch, px as f32)
+                .advance_width
+        } else {
+            // Nothing has the glyph: use a space-like advance from the primary font.
+            let font = &self.fonts.slots[kind.slots()[0] as usize];
+            font.metrics(' ', px as f32).advance_width
+        };
+        self.width_cache.insert((kind, ch, px), w);
+        w
+    }
+
+    fn measure(&mut self, kind: FontKind, px: u16, s: f32, text: &str) -> f32 {
+        if self.text_width_scale != s {
+            self.text_width_cache.clear();
+            self.text_width_scale = s;
+        }
+        let key: StrWidthKey = (
+            kind as u8,
+            px,
+            s.to_bits(),
+            fnv1a64(text.as_bytes()),
+            text.len() as u32,
+        );
+        if let Some((cached, w)) = self.text_width_cache.get(&key) {
+            if &**cached == text {
+                return *w;
+            }
+        }
+        let mut w = 0.0f32;
+        for ch in text.chars() {
+            if ch == '\n' {
+                continue;
+            }
+            let ch = if ch == '\t' { ' ' } else { ch };
+            w += self.glyph_advance(kind, ch, px) / s;
+        }
+        if self.text_width_cache.len() >= 4096 {
+            self.text_width_cache.clear();
+        }
+        self.text_width_cache.insert(key, (text.into(), w));
+        w
+    }
+
+    fn measure_chars(&mut self, kind: FontKind, px: u16, s: f32, chars: &[char]) -> f32 {
+        let mut w = 0.0f32;
+        for &ch in chars {
+            if ch == '\n' {
+                continue;
+            }
+            let ch = if ch == '\t' { ' ' } else { ch };
+            w += self.glyph_advance(kind, ch, px) / s;
+        }
+        w
+    }
+
+    fn measure_char(&mut self, kind: FontKind, px: u16, s: f32, ch: char) -> f32 {
+        if ch == '\n' {
+            return 0.0;
+        }
+        let ch = if ch == '\t' { ' ' } else { ch };
+        self.glyph_advance(kind, ch, px) / s
+    }
+}
+
+pub struct TextSystem {
+    metrics: GlyphMetrics,
     cache: HashMap<(u8, u32, u16), Glyph>,
     pen_x: u32,
     pen_y: u32,
@@ -183,7 +312,7 @@ impl TextSystem {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
-            fonts,
+            metrics: GlyphMetrics::new(fonts),
             cache: HashMap::new(),
             pen_x: 0,
             pen_y: 0,
@@ -205,7 +334,7 @@ impl TextSystem {
         if let Some(g) = self.cache.get(&key) {
             return *g;
         }
-        let font = &self.fonts.slots[slot as usize];
+        let font = &self.metrics.fonts.slots[slot as usize];
         let glyph_index = font.lookup_glyph_index(ch);
         let mut g = Glyph {
             empty: true,
@@ -258,15 +387,12 @@ impl TextSystem {
     }
 
     fn glyph(&mut self, kind: FontKind, ch: char, px: u16) -> Glyph {
-        let slots = kind.slots();
-        for &slot in slots {
-            let font = &self.fonts.slots[slot as usize];
-            if font.lookup_glyph_index(ch) != 0 {
-                return self.glyph_slot(slot, ch, px);
-            }
+        let slot = self.metrics.resolve_slot(kind, ch);
+        if slot != NO_SLOT {
+            return self.glyph_slot(slot, ch, px);
         }
         // Nothing has the glyph: use a space-like empty advance from the primary font.
-        let font = &self.fonts.slots[slots[0] as usize];
+        let font = &self.metrics.fonts.slots[kind.slots()[0] as usize];
         let m = font.metrics(' ', px as f32);
         Glyph {
             empty: true,
@@ -281,7 +407,7 @@ impl TextSystem {
 
     fn vmetrics(&self, kind: FontKind, px: u16) -> (f32, f32) {
         let slot = kind.slots()[0] as usize;
-        if let Some(lm) = self.fonts.slots[slot].horizontal_line_metrics(px as f32) {
+        if let Some(lm) = self.metrics.fonts.slots[slot].horizontal_line_metrics(px as f32) {
             (lm.ascent, lm.descent)
         } else {
             (px as f32 * 0.88, -(px as f32) * 0.24)
@@ -302,16 +428,22 @@ impl TextSystem {
     pub fn measure(&mut self, kind: FontKind, size: f32, text: &str) -> f32 {
         let px = self.px_size(size);
         let s = self.scale.max(0.01);
-        let mut w = 0.0f32;
-        for ch in text.chars() {
-            if ch == '\n' {
-                continue;
-            }
-            let ch = if ch == '\t' { ' ' } else { ch };
-            let g = self.glyph(kind, ch, px);
-            w += g.advance / s;
-        }
-        w
+        self.metrics.measure(kind, px, s, text)
+    }
+
+    /// Logical width of a single character (same semantics as `measure` on a
+    /// one-character string: `\n` is zero-width, `\t` measures as a space).
+    pub fn measure_char(&mut self, kind: FontKind, size: f32, ch: char) -> f32 {
+        let px = self.px_size(size);
+        let s = self.scale.max(0.01);
+        self.metrics.measure_char(kind, px, s, ch)
+    }
+
+    /// Logical width of a run of characters already split out of a string.
+    pub fn measure_chars(&mut self, kind: FontKind, size: f32, chars: &[char]) -> f32 {
+        let px = self.px_size(size);
+        let s = self.scale.max(0.01);
+        self.metrics.measure_chars(kind, px, s, chars)
     }
 
     /// Lay out a single line at (x, y_top). Returns the pen x after the text.
@@ -334,6 +466,45 @@ impl TextSystem {
         let baseline_px = ((y_top + self.ascent(kind, size)) * s).round();
         let mut pen_px = x * s;
         for ch in text.chars() {
+            let ch = if ch == '\t' { ' ' } else { ch };
+            if ch == '\n' || ch == '\r' {
+                continue;
+            }
+            let g = self.glyph(kind, ch, px);
+            if !g.empty {
+                let gx = (pen_px + g.xmin as f32).round();
+                let gy = (baseline_px - g.ymax as f32).round();
+                out.push(crate::gfx::TextInst {
+                    rect: [gx / s, gy / s, g.w as f32 / s, g.h as f32 / s],
+                    uv: g.uv,
+                    color,
+                    clip,
+                });
+            }
+            pen_px += g.advance;
+        }
+        pen_px / s
+    }
+
+    /// Like `layout_line`, but for characters that were already split out of a
+    /// string (avoids building a temporary `String` per line).
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_chars(
+        &mut self,
+        chars: &[char],
+        kind: FontKind,
+        size: f32,
+        color: [f32; 4],
+        x: f32,
+        y_top: f32,
+        clip: [f32; 4],
+        out: &mut Vec<crate::gfx::TextInst>,
+    ) -> f32 {
+        let px = self.px_size(size);
+        let s = self.scale.max(0.01);
+        let baseline_px = ((y_top + self.ascent(kind, size)) * s).round();
+        let mut pen_px = x * s;
+        for &ch in chars {
             let ch = if ch == '\t' { ' ' } else { ch };
             if ch == '\n' || ch == '\r' {
                 continue;
@@ -379,6 +550,124 @@ impl TextSystem {
                     depth_or_array_layers: 1,
                 },
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::catch_unwind;
+
+    fn load_metrics() -> Option<GlyphMetrics> {
+        match catch_unwind(Fonts::load) {
+            Ok(fonts) => Some(GlyphMetrics::new(fonts)),
+            Err(_) => None,
+        }
+    }
+
+    fn test_px_size(scale: f32, size: f32) -> u16 {
+        ((size * scale).round() as i32).clamp(6, 220) as u16
+    }
+
+    /// Reference measurement using fontdue metrics directly (mimics the old
+    /// uncached `TextSystem::measure` + `glyph` fallback path).
+    fn raw_measure(fonts: &Fonts, kind: FontKind, px: u16, s: f32, text: &str) -> f32 {
+        let mut w = 0.0f32;
+        for ch in text.chars() {
+            if ch == '\n' {
+                continue;
+            }
+            let ch = if ch == '\t' { ' ' } else { ch };
+            let mut adv = None;
+            for &slot in kind.slots() {
+                let font = &fonts.slots[slot as usize];
+                if font.lookup_glyph_index(ch) != 0 {
+                    adv = Some(font.metrics(ch, px as f32).advance_width);
+                    break;
+                }
+            }
+            let adv = adv.unwrap_or_else(|| {
+                fonts.slots[kind.slots()[0] as usize]
+                    .metrics(' ', px as f32)
+                    .advance_width
+            });
+            w += adv / s;
+        }
+        w
+    }
+
+    #[test]
+    fn cached_widths_match_direct_metrics() {
+        let Some(mut m) = load_metrics() else {
+            return;
+        };
+        let samples = [
+            "",
+            "WSM // Neon Service Grid",
+            "服务名称 abc",
+            "a\tb\nc",
+            "…•—%",
+            "PID 12345",
+        ];
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            for size in [10.0f32, 13.5, 21.0] {
+                let px = test_px_size(scale, size);
+                let s = scale.max(0.01);
+                for text in samples {
+                    let direct = raw_measure(&m.fonts, FontKind::Body, px, s, text);
+                    let cached = m.measure(FontKind::Body, px, s, text);
+                    assert_eq!(
+                        direct.to_bits(),
+                        cached.to_bits(),
+                        "{text:?} size={size} scale={scale}"
+                    );
+                    // Second call hits the string cache and must be identical.
+                    assert_eq!(
+                        cached.to_bits(),
+                        m.measure(FontKind::Body, px, s, text).to_bits()
+                    );
+                    let chars: Vec<char> = text.chars().collect();
+                    let per_chars = m.measure_chars(FontKind::Body, px, s, &chars);
+                    assert_eq!(direct.to_bits(), per_chars.to_bits(), "chars {text:?}");
+                    let mut acc = 0.0f32;
+                    for &ch in &chars {
+                        acc += m.measure_char(FontKind::Body, px, s, ch);
+                    }
+                    assert_eq!(direct.to_bits(), acc.to_bits(), "char {text:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rasterized_advance_matches_metric_advance() {
+        let Some(mut m) = load_metrics() else {
+            return;
+        };
+        for kind in [
+            FontKind::Body,
+            FontKind::BodyBold,
+            FontKind::Brand,
+            FontKind::Head,
+            FontKind::Mono,
+        ] {
+            for ch in ['A', 'g', 'W', '服', '…', '•'] {
+                let slot = m.resolve_slot(kind, ch);
+                if slot == NO_SLOT {
+                    continue;
+                }
+                let px = 24u16;
+                let font = &m.fonts.slots[slot as usize];
+                let glyph_index = font.lookup_glyph_index(ch);
+                let (metrics, _) = font.rasterize_indexed(glyph_index, px as f32);
+                let adv = m.glyph_advance(kind, ch, px);
+                assert_eq!(
+                    metrics.advance_width.to_bits(),
+                    adv.to_bits(),
+                    "{kind:?} {ch}"
+                );
+            }
         }
     }
 }

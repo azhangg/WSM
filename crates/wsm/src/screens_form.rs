@@ -374,7 +374,7 @@ pub fn draw_config(ui: &mut Ui<'_>, v: &mut View, viewport: Rect, detail: &Servi
 // ---------------------------------------------------------------------------
 // Modal dispatch
 // ---------------------------------------------------------------------------
-pub fn draw_modal(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo) {
+pub fn draw_modal(ui: &mut Ui<'_>, v: &mut View, info: &AppInfo<'_>) {
     let Some(mut modal) = v.modal.take() else {
         return;
     };
