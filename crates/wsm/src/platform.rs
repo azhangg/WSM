@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GetWindowRect, IsZoomed, SetWindowLongPtrW, GWLP_WNDPROC, SW_SHOWNORMAL,
@@ -68,6 +69,24 @@ pub fn show_error_box(title: &str, text: &str) {
 }
 
 // ---------------------------------------------------------------------------
+// Application icon (window / taskbar; the exe icon is embedded by build.rs)
+// ---------------------------------------------------------------------------
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/wsm-256.png");
+
+pub fn app_icon() -> Option<winit::window::Icon> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(APP_ICON_PNG));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    let rgba = buf[..info.buffer_size()].to_vec();
+    winit::window::Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
+// ---------------------------------------------------------------------------
 // Clipboard (arboard)
 // ---------------------------------------------------------------------------
 pub fn clipboard_get() -> Option<String> {
@@ -105,6 +124,12 @@ pub fn open_in_explorer(path: &str) {
 
 pub fn set_hit_scale(scale: f32) {
     SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+/// Windows' configured double-click interval in seconds.
+pub fn double_click_secs() -> f64 {
+    let ms = unsafe { GetDoubleClickTime() };
+    (ms.max(200) as f64) / 1000.0
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

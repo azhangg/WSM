@@ -16,6 +16,7 @@ use winit::window::{Window, WindowId};
 
 use crate::backend::{self, ActionKind, BackendAction, BackendHandle, BackendMsg};
 use crate::fonts::TextSystem;
+use crate::fx::{self, AmbientKind};
 use crate::gfx::{BurstRequest, DrawList, FrameInfo, Gfx};
 use crate::platform;
 use crate::screens::{self, AppInfo};
@@ -85,6 +86,12 @@ pub struct App {
     /// Frames during which Esc is ignored after the native file dialog closes, so
     /// a key press meant for the dialog can never dismiss the install wizard.
     esc_guard_frames: u32,
+    /// Timestamp, logical position and count of the last left-button press,
+    /// used to detect double / triple clicks.
+    last_click: Option<(Instant, (f32, f32), u8)>,
+    /// Debug/screenshot helper: repeatedly fire a CRT pulse (WSM_DEMO_CRT:
+    /// "1" = full-window system pulse, "title" = big-title region pulse).
+    demo_crt: u8,
 }
 
 impl App {
@@ -92,6 +99,16 @@ impl App {
         let (backend, backend_rx) = backend::spawn();
         let admin = platform::is_admin();
         let now = Instant::now();
+        let fx_forced = std::env::var("WSM_DEMO_FX")
+            .ok()
+            .and_then(|s| AmbientKind::from_name(&s));
+        let demo_crt = match std::env::var("WSM_DEMO_CRT") {
+            Ok(v) if matches!(v.to_ascii_lowercase().as_str(), "title" | "big" | "2") => 2,
+            Ok(_) => 1,
+            Err(_) => 0,
+        };
+        let mut view = View::new(admin);
+        view.ambient.set_forced(fx_forced);
         Self {
             demo,
             demo_phase: 0,
@@ -101,7 +118,7 @@ impl App {
             dl: DrawList::default(),
             ui_state: UiState::new(),
             input: RawInput::default(),
-            view: View::new(admin),
+            view,
             backend,
             backend_rx,
             backend_selected: None,
@@ -123,6 +140,8 @@ impl App {
             frames_presented: 0,
             file_dialog_rx: None,
             esc_guard_frames: 0,
+            last_click: None,
+            demo_crt,
         }
     }
 
@@ -145,10 +164,20 @@ impl App {
             UiCmd::Action(a) => self.backend.action(a),
             UiCmd::Refresh => self.backend.refresh(),
             UiCmd::Burst { x, y, count, color, power, radius } => self.push_burst(x, y, count, color, power, radius),
-            UiCmd::Glitch(g) => self.view.glitch = self.view.glitch.max(g),
+            UiCmd::Glitch(g) => {
+                self.view.glitch = self.view.glitch.max(g);
+                if g >= 0.3 {
+                    self.view.trigger_system_crt((0.38 + g * 0.9).min(1.0), self.time * 11.0);
+                }
+            }
             UiCmd::Copy(s) => platform::clipboard_set(&s),
             UiCmd::OpenFolder(p) => platform::open_in_explorer(&p),
-            UiCmd::Toast(k, t) => self.view.push_toast(k, t),
+            UiCmd::Toast(k, t) => {
+                if matches!(k, ToastKind::Err) {
+                    self.view.trigger_system_crt(0.6, self.time * 17.0);
+                }
+                self.view.push_toast(k, t);
+            }
             UiCmd::WindowMinimize => window.set_minimized(true),
             UiCmd::WindowMaximize => window.set_maximized(!window.is_maximized()),
             UiCmd::WindowClose => event_loop.exit(),
@@ -219,7 +248,12 @@ impl App {
                     self.view.update_snapshot(list);
                 }
                 BackendMsg::Detail(d) => self.view.update_detail(*d),
-                BackendMsg::Online(b) => self.view.backend_online = b,
+                BackendMsg::Online(b) => {
+                    if self.view.backend_online != b {
+                        self.view.trigger_system_crt(0.55, self.time * 19.0);
+                    }
+                    self.view.backend_online = b;
+                }
                 BackendMsg::ActionResult { action, target, result } => {
                     self.on_action_result(action, target, result);
                 }
@@ -240,6 +274,10 @@ impl App {
         match result {
             Ok(msg) => {
                 self.view.glitch = self.view.glitch.max(0.45);
+                self.view.trigger_system_crt(
+                    if matches!(action, ActionKind::Install) { 1.0 } else { 0.85 },
+                    self.time * 23.0,
+                );
                 let burst_color = match action {
                     ActionKind::Stop | ActionKind::Uninstall => 1.0,
                     ActionKind::Install => 2.0,
@@ -286,6 +324,7 @@ impl App {
             }
             Err(e) => {
                 self.view.glitch = self.view.glitch.max(0.55);
+                self.view.trigger_system_crt(0.95, self.time * 29.0);
                 let lb = self.view.last_burst;
                 if lb.2 > 0.0 {
                     self.push_burst(lb.0 + lb.2 * 0.5, lb.1 + lb.3 * 0.5, 26, 1.0, 0.7, 10.0);
@@ -338,6 +377,7 @@ impl App {
         let name = self.view.services[idx].name.clone();
         self.view.select(Some(name));
         self.view.glitch = self.view.glitch.max(0.25);
+        self.view.trigger_system_crt(0.55, self.time * 37.0);
         let (vw, vh) = self.viewport_logical();
         let _ = (vw, vh);
     }
@@ -483,6 +523,7 @@ impl App {
             // Ctrl+N: deploy a new hosted service from anywhere in the app.
             self.view.modal = Some(Modal::Install(InstallDraft::new()));
             self.view.glitch = self.view.glitch.max(0.4);
+            self.view.trigger_system_crt(0.65, self.time * 31.0);
             self.input.text.clear();
         }
         if self.input.keys.contains(&UiKey::F5) {
@@ -511,11 +552,25 @@ impl App {
         let (vw, vh) = gfx.logical_size();
         gfx.scale = self.scale;
         text.scale = self.scale;
+        let gpu_label = format!("GPU {} // {}", gfx.info.backend, gfx.info.name);
+
+        // ---- ambient random FX scheduler ----
+        let fx_area = if self.view.modal.is_none() { Some(fx::content_area(vw, vh)) } else { None };
+        let _ = self.view.ambient.tick(dt, fx_area, self.time);
+        // Debug helper for visual verification: fire a CRT pulse every 0.4s.
+        if self.demo_crt > 0 && (self.time / 0.4).floor() != ((self.time - dt).max(0.0) / 0.4).floor() {
+            let seed = self.time * 13.0;
+            if self.demo_crt == 2 {
+                self.view.crt_title.trigger(0.44, 0.9, seed);
+            } else {
+                self.view.trigger_system_crt(0.95, seed);
+            }
+        }
 
         // ---- build the UI ----
         self.dl.clear();
         let info = AppInfo {
-            gpu: format!("GPU {} // {}", gfx.info.backend, gfx.info.name),
+            gpu: gpu_label,
             fps: self.fps,
             clock: chrono::Local::now().format("%H:%M:%S").to_string(),
             admin: self.admin,
@@ -574,13 +629,48 @@ impl App {
             }
         }
         let mouse_active = self.input.mouse.0 >= 0.0 && self.input.mouse.1 >= 0.0;
+        // Ambient local glitch: strongest currently live glitch event (if any).
+        let mut fx2 = [0.0f32; 4];
+        let mut fx3 = [0.0f32; 4];
+        let mut best_env = 0.0f32;
+        for e in &self.view.ambient.events {
+            if e.kind == AmbientKind::Glitch {
+                let env = e.envelope();
+                if env > best_env {
+                    best_env = env;
+                    fx2 = [e.x - e.w * 0.5, e.y - e.h * 0.5, e.w, e.h];
+                    fx3 = [env * (0.5 + 0.5 * env), e.progress(), (e.seed & 0xFFFF) as f32, 0.0];
+                }
+            }
+        }
+        // One-shot CRT pulse: title region takes priority over full-window.
+        let mut crt = [0.0f32; 4];
+        let mut crt_rect = [0.0f32; 4];
+        if self.view.crt_title.active() {
+            crt = [self.view.crt_title.envelope(), self.view.crt_title.progress(), 0.0, self.view.crt_title.seed];
+            crt_rect = self.view.crt_title_rect;
+        } else if self.view.crt_sys.active() {
+            crt = [self.view.crt_sys.envelope(), self.view.crt_sys.progress(), 1.0, self.view.crt_sys.seed];
+            crt_rect = [0.0, 0.0, vw, vh];
+        }
+        let base_bloom = if std::env::var_os("WSM_NO_BLOOM").is_some() { 0.0 } else { 0.56 };
         let frame = FrameInfo {
             time: self.time,
             dt,
             mouse: [self.input.mouse.0, self.input.mouse.1],
             mouse_active,
             glitch: self.view.glitch,
-            bloom: if std::env::var_os("WSM_NO_BLOOM").is_some() { 0.0 } else { 0.56 },
+            fx: [
+                screens::title_glitch(self.time),
+                self.view.title_fx_w,
+                crate::theme::TITLEBAR_H,
+                0.0,
+            ],
+            fx2,
+            fx3,
+            crt,
+            crt_rect,
+            bloom: base_bloom + self.view.bloom_pulse,
             dim: 0.0,
             bursts: &bursts,
         };
@@ -643,6 +733,7 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes()
             .with_title("WSM // Neon Service Grid")
+            .with_window_icon(platform::app_icon())
             .with_inner_size(LogicalSize::new(1480.0, 920.0))
             .with_min_inner_size(LogicalSize::new(1180.0, 720.0))
             .with_decorations(false)
@@ -713,16 +804,36 @@ impl ApplicationHandler for App {
                 self.input.mouse = (position.x as f32 / self.scale, position.y as f32 / self.scale);
             }
             WindowEvent::CursorLeft { .. } => {
-                self.input.mouse = (-1000.0, -1000.0);
-                self.input.mouse_down = false;
+                // While a button is held the window keeps mouse capture, so keep
+                // the last pointer position for drag-selection auto-scroll.
+                if !self.input.mouse_down {
+                    self.input.mouse = (-1000.0, -1000.0);
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => match button {
                 MouseButton::Left => {
                     if state == ElementState::Pressed {
+                        let now = Instant::now();
+                        let pos = self.input.mouse;
+                        let seq = match self.last_click {
+                            Some((t, p, n))
+                                if now.duration_since(t).as_secs_f64()
+                                    <= platform::double_click_secs()
+                                    && (p.0 - pos.0).abs() <= 5.0
+                                    && (p.1 - pos.1).abs() <= 5.0 =>
+                            {
+                                if n >= 3 { 1 } else { n + 1 }
+                            }
+                            _ => 1,
+                        };
+                        self.last_click = Some((now, pos, seq));
+                        self.input.press_pos = pos;
+                        self.input.click_count = seq;
                         self.input.mouse_down = true;
                         self.input.clicked = true;
                     } else {
                         self.input.mouse_down = false;
+                        self.input.released = true;
                     }
                 }
                 MouseButton::Right => {
@@ -792,6 +903,10 @@ impl ApplicationHandler for App {
                 if !focused {
                     self.input.mouse_down = false;
                     self.input.preedit = None;
+                    self.last_click = None;
+                    for st in self.ui_state.edits.values_mut() {
+                        st.dragging = false;
+                    }
                 }
             }
             WindowEvent::RedrawRequested => {

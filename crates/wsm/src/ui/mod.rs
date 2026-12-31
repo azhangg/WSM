@@ -96,6 +96,12 @@ pub struct RawInput {
     pub mouse: (f32, f32),
     pub mouse_down: bool,
     pub clicked: bool,
+    /// Pointer position at the moment the left button went down.
+    pub press_pos: (f32, f32),
+    /// Left button release edge for this frame.
+    pub released: bool,
+    /// 1 = single, 2 = double, 3 = triple click (valid on the press frame).
+    pub click_count: u8,
     pub right_clicked: bool,
     pub wheel: f32,
     pub keys: Vec<Key>,
@@ -108,6 +114,8 @@ pub struct RawInput {
 impl RawInput {
     pub fn end_frame(&mut self) {
         self.clicked = false;
+        self.released = false;
+        self.click_count = 0;
         self.right_clicked = false;
         self.wheel = 0.0;
         self.keys.clear();
@@ -122,10 +130,55 @@ pub struct EditState {
     pub scroll: f32,
     pub scroll_y: f32,
     pub blink: f32,
+    /// True while the pointer is extending a selection started in this field.
+    pub dragging: bool,
 }
 
 fn byte_of_char(s: &str, char_idx: usize) -> usize {
     s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
+}
+
+/// Character range selected by a double click at `pos` (an insertion index).
+fn word_bounds(chars: &[char], pos: usize) -> (usize, usize) {
+    if chars.is_empty() {
+        return (0, 0);
+    }
+    fn class(c: char) -> u8 {
+        if c.is_whitespace() {
+            0
+        } else if c.is_alphanumeric() || c == '_' {
+            1
+        } else {
+            2
+        }
+    }
+    let idx = if pos < chars.len() { pos } else { chars.len() - 1 };
+    let cls = class(chars[idx]);
+    let mut a = idx;
+    while a > 0 && class(chars[a - 1]) == cls {
+        a -= 1;
+    }
+    let mut b = idx + 1;
+    while b < chars.len() && class(chars[b]) == cls {
+        b += 1;
+    }
+    (a, b)
+}
+
+/// Insertion index for a pointer at `px` given cumulative glyph widths.
+/// `base_x` is the x of the text origin with scroll already applied.
+fn hit_x(prefix: &[f32], base_x: f32, px: f32) -> usize {
+    let n = prefix.len().saturating_sub(1);
+    let mut idx = 0usize;
+    for i in 0..n {
+        let mid = base_x + (prefix[i] + prefix[i + 1]) * 0.5;
+        if px >= mid {
+            idx = i + 1;
+        } else {
+            break;
+        }
+    }
+    idx
 }
 
 #[derive(Clone, Copy)]
@@ -174,6 +227,16 @@ impl Default for InputOpts {
             mono: false,
         }
     }
+}
+
+/// Stable per-widget phase offset derived from its id.
+fn id_hash(id: &str) -> f32 {
+    let mut h = 2166136261u32;
+    for b in id.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    (h & 0xFFFF) as f32 / 65536.0
 }
 
 pub struct Ui<'a> {
@@ -268,6 +331,21 @@ impl<'a> Ui<'a> {
 
     pub fn anim_get(&self, key: &str) -> f32 {
         self.anims.get(key).copied().unwrap_or(0.0)
+    }
+
+    /// One-shot interaction pulse: returns remaining strength (1 -> 0) and
+    /// resets to 1 when `trigger` is true. Ticked down by dt every call.
+    pub fn pulse_key(&mut self, key: &str, trigger: bool, dur: f32) -> f32 {
+        let dt = self.dt;
+        let v = self.anims.entry(key.to_string()).or_insert(0.0);
+        if trigger {
+            *v = 1.0;
+        }
+        let out = *v;
+        if *v > 0.0 {
+            *v = (*v - dt / dur.max(0.01)).max(0.0);
+        }
+        out
     }
 
     // ------------------------------------------------------------------
@@ -518,31 +596,63 @@ impl<'a> Ui<'a> {
     // ------------------------------------------------------------------
     pub fn button(&mut self, id: &str, r: Rect, label: &str, sub: &str, kind: BtnKind, enabled: bool) -> bool {
         let hovered = enabled && self.hovered(r);
-        let key = format!("hov:{id}");
-        let hov = self.anim(&key, if hovered { 1.0 } else { 0.0 });
+        let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
+        let press = self.anim(&format!("press:{id}"), if hovered && self.input.mouse_down { 1.0 } else { 0.0 });
+        let clicked = hovered && self.input.clicked;
+        let fx = self.pulse_key(&format!("click:{id}"), clicked, 0.30);
         let dim = if enabled { 1.0 } else { 0.32 };
         let radius = 7.0;
+        // Subtle lift on hover, contract while pressed.
+        let lift = hov * 0.9 - press * 1.1;
+        let rr = r.inset(-lift, -lift);
+        let seed = id_hash(id);
+        let pulse = 0.5 + 0.5 * (self.time * 4.2 + seed * 6.0).sin();
+        let acc = match kind {
+            BtnKind::Primary => CYAN,
+            BtnKind::Magenta => MAGENTA,
+            BtnKind::Danger => RED,
+            _ => CYAN,
+        };
+        if hov > 0.02 {
+            self.glow_box(
+                rr,
+                alpha(acc, 0.5),
+                14.0 + 6.0 * hov + 4.0 * press,
+                (0.20 + 0.11 * pulse + 0.10 * press) * hov,
+                radius,
+            );
+        }
         match kind {
             BtnKind::Primary => {
-                let top = mix(rgb(46, 226, 248), rgb(120, 250, 255), hov * 0.6);
-                let bot = mix(rgb(14, 146, 196), rgb(20, 190, 235), hov * 0.6);
-                if hov > 0.02 {
-                    self.glow_box(r, alpha(CYAN, 0.55), 16.0 + 6.0 * hov, 0.32 * hov, radius);
-                }
-                self.rect_grad_border(r.inset(0.0, 0.0), alpha(top, dim), alpha(bot, dim), alpha(CYAN_SOFT, 0.9 * dim), 1.0, radius);
+                let pd = 1.0 - 0.16 * press;
+                let top = mix(rgb(46, 226, 248), rgb(130, 252, 255), hov * 0.7);
+                let bot = mix(rgb(14, 146, 196), rgb(24, 198, 240), hov * 0.7);
+                self.rect_grad_border(
+                    rr,
+                    alpha(top, dim * pd),
+                    alpha(bot, dim * pd),
+                    alpha(mix(CYAN_SOFT, WHITE, 0.35 * hov), (0.85 + 0.15 * pulse) * dim),
+                    1.0,
+                    radius,
+                );
                 // top highlight
-                self.rect(Rect::new(r.x + radius, r.y + 1.0, r.w - 2.0 * radius, 1.0), alpha(WHITE, 0.35 * dim), 0.5);
-                self.button_label(r, label, sub, alpha(INK, dim), alpha(rgb(8, 40, 56), 0.9 * dim));
+                self.rect(Rect::new(rr.x + radius, rr.y + 1.0, rr.w - 2.0 * radius, 1.0), alpha(WHITE, (0.30 + 0.35 * hov) * (1.0 - 0.5 * press) * dim), 0.5);
+                self.button_label(rr, label, sub, alpha(INK, dim * pd), alpha(rgb(8, 40, 56), 0.9 * dim));
             }
             BtnKind::Magenta => {
-                let top = mix(rgb(255, 86, 220), rgb(255, 150, 235), hov * 0.6);
-                let bot = mix(rgb(176, 24, 140), rgb(230, 50, 180), hov * 0.6);
-                if hov > 0.02 {
-                    self.glow_box(r, alpha(MAGENTA, 0.5), 16.0 + 6.0 * hov, 0.32 * hov, radius);
-                }
-                self.rect_grad_border(r, alpha(top, dim), alpha(bot, dim), alpha(PINK, 0.9 * dim), 1.0, radius);
-                self.rect(Rect::new(r.x + radius, r.y + 1.0, r.w - 2.0 * radius, 1.0), alpha(WHITE, 0.3 * dim), 0.5);
-                self.button_label(r, label, sub, alpha(INK, dim), alpha(rgb(60, 4, 44), 0.9 * dim));
+                let pd = 1.0 - 0.16 * press;
+                let top = mix(rgb(255, 86, 220), rgb(255, 160, 240), hov * 0.7);
+                let bot = mix(rgb(176, 24, 140), rgb(236, 56, 188), hov * 0.7);
+                self.rect_grad_border(
+                    rr,
+                    alpha(top, dim * pd),
+                    alpha(bot, dim * pd),
+                    alpha(mix(PINK, WHITE, 0.3 * hov), (0.85 + 0.15 * pulse) * dim),
+                    1.0,
+                    radius,
+                );
+                self.rect(Rect::new(rr.x + radius, rr.y + 1.0, rr.w - 2.0 * radius, 1.0), alpha(WHITE, (0.28 + 0.32 * hov) * (1.0 - 0.5 * press) * dim), 0.5);
+                self.button_label(rr, label, sub, alpha(INK, dim * pd), alpha(rgb(60, 4, 44), 0.9 * dim));
             }
             BtnKind::Ghost | BtnKind::Outline | BtnKind::Danger | BtnKind::Subtle => {
                 let (acc, base_fill, base_border, base_text) = match kind {
@@ -550,21 +660,49 @@ impl<'a> Ui<'a> {
                     BtnKind::Danger => (RED, 0.085, 0.4, rgb(255, 150, 168)),
                     _ => (CYAN, 0.05, 0.5, TEXT_DIM),
                 };
-                let fill = alpha(acc, (base_fill + 0.12 * hov) * dim);
-                let border = alpha(acc, (base_border + 0.5 * hov) * dim);
-                if hov > 0.02 {
-                    self.glow_box(r, alpha(acc, 0.45), 14.0 + 4.0 * hov, 0.26 * hov, radius);
+                let fill = alpha(acc, (base_fill + 0.12 * hov + 0.07 * press) * dim);
+                let border = alpha(acc, (base_border + 0.48 * hov + 0.12 * press) * dim);
+                self.rect_border(rr, fill, border, 1.0, radius);
+                // Left energy tick for outlined/ghost/danger buttons.
+                if !matches!(kind, BtnKind::Subtle) && hov > 0.02 {
+                    let hh = (rr.h - 14.0) * (0.4 + 0.6 * hov);
+                    self.rect(Rect::new(rr.x + 1.0, rr.cy() - hh * 0.5, 2.0, hh), alpha(acc, 0.75 * hov), 1.0);
                 }
-                self.rect_border(r, fill, border, 1.0, radius);
                 let text_col = if kind == BtnKind::Subtle {
                     mix(base_text, TEXT, hov)
                 } else {
-                    mix(base_text, WHITE, hov * 0.7)
+                    mix(base_text, WHITE, hov * 0.7 - press * 0.15)
                 };
-                self.button_label(r, label, sub, alpha(text_col, dim), alpha(acc, (0.6 + 0.3 * hov) * dim));
+                self.button_label(rr, label, sub, alpha(text_col, dim * (1.0 - 0.08 * press)), alpha(acc, (0.6 + 0.3 * hov) * dim));
             }
         }
-        hovered && self.input.clicked
+        // Hover sheen: a soft vertical highlight band sweeping across the button.
+        if hov > 0.02 && enabled && !matches!(kind, BtnKind::Subtle) {
+            let sweep = (self.time * 0.72 + seed).fract();
+            let sx = rr.x - 26.0 + sweep * (rr.w + 52.0);
+            self.push_clip(rr.inset(2.0, 2.0));
+            self.glow_box(
+                Rect::new(sx - 1.2, rr.y + 3.0, 2.4, rr.h - 6.0),
+                alpha(mix(WHITE, acc, 0.25), 0.26 * hov),
+                12.0,
+                0.42 * hov,
+                1.2,
+            );
+            self.pop_clip();
+        }
+        // Click ripple + soft flash at the pointer.
+        if fx > 0.001 {
+            let p = 1.0 - fx;
+            let (mx, my) = self.input.press_pos;
+            let cx = mx.clamp(rr.x + 8.0, rr.right() - 8.0);
+            let cy = my.clamp(rr.y + 6.0, rr.bottom() - 6.0);
+            let rad = 5.0 + rr.w.max(rr.h) * 0.42 * p;
+            self.push_clip(rr.inset(0.5, 0.5));
+            self.ring(cx, cy, rad, 1.8, alpha(mix(acc, WHITE, 0.35), 0.55 * fx));
+            self.add_circle_glow(cx, cy, 12.0 + 18.0 * p, alpha(acc, 1.0), 0.20 * fx);
+            self.pop_clip();
+        }
+        clicked
     }
 
     fn button_label(&mut self, r: Rect, label: &str, sub: &str, col: C, sub_col: C) {
@@ -586,6 +724,9 @@ impl<'a> Ui<'a> {
     pub fn glyph_button(&mut self, id: &str, r: Rect, glyph: &str, kind: BtnKind, enabled: bool, size: f32) -> bool {
         let hovered = enabled && self.hovered(r);
         let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
+        let press = self.anim(&format!("press:{id}"), if hovered && self.input.mouse_down { 1.0 } else { 0.0 });
+        let clicked = hovered && self.input.clicked;
+        let fx = self.pulse_key(&format!("click:{id}"), clicked, 0.26);
         let dim = if enabled { 1.0 } else { 0.35 };
         let acc = match kind {
             BtnKind::Primary => CYAN,
@@ -594,46 +735,66 @@ impl<'a> Ui<'a> {
             BtnKind::Subtle => TEXT_DIM,
             _ => CYAN,
         };
-        let border = alpha(acc, (0.35 + 0.5 * hov) * dim);
-        let fill = alpha(acc, (0.08 + 0.16 * hov) * dim);
-        self.rect_border(r, fill, border, 1.0, 5.0);
+        let lift = hov * 0.6 - press * 0.9;
+        let rr = r.inset(-lift, -lift);
+        if hov > 0.02 && enabled {
+            self.glow_box(rr, alpha(acc, 0.45), 9.0 + 4.0 * hov, (0.18 + 0.12 * hov) * hov, 5.0);
+        }
+        let border = alpha(acc, (0.35 + 0.5 * hov + 0.1 * press) * dim);
+        let fill = alpha(acc, (0.08 + 0.16 * hov + 0.08 * press) * dim);
+        self.rect_border(rr, fill, border, 1.0, 5.0);
         let th = size * FontKind::Body.line_h();
         let col = mix(if kind == BtnKind::Subtle { TEXT_DIM } else { acc }, WHITE, hov * 0.6);
-        self.text_center(r.cx(), r.cy() - th * 0.5, FontKind::BodyBold, size, alpha(col, dim), glyph);
-        hovered && self.input.clicked
+        self.text_center(rr.cx(), rr.cy() - th * 0.5, FontKind::BodyBold, size, alpha(col, dim * (1.0 - 0.08 * press)), glyph);
+        if fx > 0.001 {
+            let p = 1.0 - fx;
+            let cx = rr.cx();
+            let cy = rr.cy();
+            self.ring(cx, cy, 4.0 + rr.w.max(rr.h) * 0.5 * p, 1.5, alpha(mix(acc, WHITE, 0.3), 0.55 * fx));
+            self.add_circle_glow(cx, cy, 8.0 + 12.0 * p, alpha(acc, 1.0), 0.18 * fx);
+        }
+        clicked
     }
 
     /// Title bar window control with hand-drawn vector icon. kind: 0 min, 1 max, 2 close.
     pub fn window_button(&mut self, id: &str, r: Rect, kind: u8) -> bool {
         let hovered = self.hovered(r);
         let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
+        let press = self.anim(&format!("press:{id}"), if hovered && self.input.mouse_down { 1.0 } else { 0.0 });
+        let clicked = hovered && self.input.clicked;
+        let fx = self.pulse_key(&format!("click:{id}"), clicked, 0.26);
         let cx = r.cx();
         let cy = r.cy();
         let inner = r.inset(4.0, 3.0);
+        let acc = if kind == 2 { RED } else { CYAN };
         if hov > 0.02 {
-            let acc = if kind == 2 { RED } else { CYAN };
             let fill = if kind == 2 { 0.2 } else { 0.14 };
-            self.rect(inner, alpha(acc, fill * hov), 6.0);
-            self.rect_border(inner, [0.0; 4], alpha(acc, 0.55 * hov), 1.0, 6.0);
-            if kind == 2 {
-                self.glow_box(inner, alpha(RED, 0.45), 9.0, 0.32 * hov, 6.0);
-            }
+            self.rect(inner, alpha(acc, fill * hov + 0.08 * press * hov), 6.0);
+            self.rect_border(inner, [0.0; 4], alpha(acc, (0.55 + 0.25 * hov) * hov), 1.0, 6.0);
+            let pulse = 0.5 + 0.5 * (self.time * 4.0 + kind as f32).sin();
+            self.glow_box(inner, alpha(acc, 0.42), 8.0 + 3.0 * hov, (0.22 + 0.10 * pulse) * hov, 6.0);
         }
         let col = if kind == 2 {
             mix(TEXT_DIM, WHITE, hov)
         } else {
             mix(TEXT_DIM, CYAN_SOFT, hov)
         };
+        let yy = cy - press * 0.6;
         match kind {
-            0 => self.line(cx - 6.0, cy, cx + 6.0, cy, 1.6, col),
-            1 => self.rect_border(Rect::new(cx - 5.5, cy - 5.5, 11.0, 11.0), [0.0; 4], col, 1.5, 1.0),
+            0 => self.line(cx - 6.0, yy, cx + 6.0, yy, 1.6, col),
+            1 => self.rect_border(Rect::new(cx - 5.5, yy - 5.5, 11.0, 11.0), [0.0; 4], col, 1.5, 1.0),
             _ => {
                 let d = 5.0;
-                self.line_rot(cx, cy, d * 2.0, 1.7, 0.7853982, col);
-                self.line_rot(cx, cy, d * 2.0, 1.7, -0.7853982, col);
+                self.line_rot(cx, yy, d * 2.0, 1.7, 0.7853982, col);
+                self.line_rot(cx, yy, d * 2.0, 1.7, -0.7853982, col);
             }
         }
-        hovered && self.input.clicked
+        if fx > 0.001 {
+            let p = 1.0 - fx;
+            self.ring(cx, cy, 4.0 + 16.0 * p, 1.4, alpha(mix(acc, WHITE, 0.3), 0.5 * fx));
+            self.add_circle_glow(cx, cy, 10.0 + 10.0 * p, alpha(acc, 1.0), 0.18 * fx);
+        }
+        clicked
     }
 
     pub fn checkbox(&mut self, id: &str, x: f32, y_center: f32, checked: &mut bool, label: &str) -> bool {
@@ -641,27 +802,38 @@ impl<'a> Ui<'a> {
         let hit = Rect::new(x, y_center - 14.0, 19.0 + 9.0 + self.measure(FontKind::Body, 13.5, label), 28.0);
         let hovered = self.hovered(hit);
         let hov = self.anim(&format!("hov:{id}"), if hovered { 1.0 } else { 0.0 });
+        let chk = self.anim(&format!("chk:{id}"), if *checked { 1.0 } else { 0.0 });
+        let clicked = hovered && self.input.clicked;
+        let fx = self.pulse_key(&format!("click:{id}"), clicked, 0.26);
         let acc = CYAN;
-        let fill = if *checked {
-            alpha(acc, 0.2 + 0.15 * hov)
-        } else {
-            alpha(acc, 0.04 + 0.1 * hov)
-        };
-        let border = if *checked { alpha(acc, 0.95) } else { alpha(acc, 0.4 + 0.4 * hov) };
+        let fill = alpha(acc, if *checked { 0.20 + 0.15 * hov } else { 0.04 + 0.1 * hov } * (0.45 + 0.55 * chk));
+        let border = alpha(acc, (0.4 + 0.4 * hov) * (1.0 - chk) + 0.95 * chk);
+        if chk > 0.02 || hov > 0.02 {
+            self.glow_box(box_r, alpha(CYAN, 0.5), 10.0 + 3.0 * hov, (0.26 * hov + 0.12 * chk) * (1.0 + 0.2 * (self.time * 4.0).sin()), 4.0);
+        }
         self.rect_border(box_r, fill, border, 1.2, 4.0);
-        if *checked {
-            self.line(x + 4.4, y_center + 0.3, x + 8.3, y_center + 4.3, 1.9, CYAN_SOFT);
-            self.line(x + 8.3, y_center + 4.3, x + 14.8, y_center - 4.6, 1.9, CYAN_SOFT);
-            if hov > 0.02 {
-                self.glow_box(box_r, alpha(CYAN, 0.5), 10.0, 0.3 * hov, 4.0);
+        if chk > 0.02 {
+            // Check mark draws in with the checked animation.
+            let k = chk.clamp(0.0, 1.0);
+            let p0 = (x + 4.4, y_center + 0.3);
+            let p1 = (x + 8.3, y_center + 4.3);
+            let p2 = (x + 14.8, y_center - 4.6);
+            let m1 = (p0.0 + (p1.0 - p0.0) * (k * 2.0).min(1.0), p0.1 + (p1.1 - p0.1) * (k * 2.0).min(1.0));
+            self.line(p0.0, p0.1, m1.0, m1.1, 1.9, alpha(CYAN_SOFT, k));
+            if k > 0.5 {
+                let k2 = (k - 0.5) * 2.0;
+                self.line(p1.0, p1.1, p1.0 + (p2.0 - p1.0) * k2, p1.1 + (p2.1 - p1.1) * k2, 1.9, alpha(CYAN_SOFT, k));
             }
         }
         let th = 13.5 * FontKind::Body.line_h();
         let col = mix(TEXT_DIM, TEXT, hov);
         self.text(x + 27.0, y_center - th * 0.5, FontKind::Body, 13.5, col, label);
-        let clicked = hovered && self.input.clicked;
         if clicked {
             *checked = !*checked;
+        }
+        if fx > 0.001 {
+            let p = 1.0 - fx;
+            self.ring(box_r.cx(), box_r.cy(), 8.0 + 13.0 * p, 1.5, alpha(CYAN, 0.55 * fx));
         }
         clicked
     }
@@ -676,20 +848,31 @@ impl<'a> Ui<'a> {
             let selected = *v == *value;
             let hovered = self.hovered(sr);
             let hov = self.anim(&format!("hov:{id}:{i}"), if hovered { 1.0 } else { 0.0 });
-            if selected {
-                self.rect_grad_border(sr, alpha(CYAN, 0.24), alpha(VIOLET, 0.16), alpha(CYAN, 0.9), 1.0, 5.0);
-                self.glow_box(sr, alpha(CYAN, 0.4), 12.0, 0.22, 5.0);
-            } else {
-                self.rect_border(sr, alpha(CYAN, 0.04 + 0.07 * hov), alpha(CYAN, 0.22 + 0.3 * hov), 1.0, 5.0);
+            let sel_k = self.anim(&format!("sel:{id}:{i}"), if selected { 1.0 } else { 0.0 });
+            let press = self.anim(&format!("press:{id}:{i}"), if hovered && self.input.mouse_down { 1.0 } else { 0.0 });
+            let clicked = hovered && self.input.clicked && !selected;
+            let fx = self.pulse_key(&format!("click:{id}:{i}"), clicked, 0.26);
+            let lift = hov * 0.5 - press * 0.7;
+            let rr = sr.inset(-lift, -lift);
+            if sel_k > 0.01 {
+                let pulse = 0.5 + 0.5 * (self.time * 3.4 + i as f32 * 0.9).sin();
+                self.rect_grad_border(rr, alpha(CYAN, 0.24 * sel_k), alpha(VIOLET, 0.16 * sel_k), alpha(CYAN, 0.9 * sel_k), 1.0, 5.0);
+                self.glow_box(rr, alpha(CYAN, 0.4), 12.0, (0.18 + 0.06 * pulse) * sel_k, 5.0);
+            }
+            if sel_k < 0.99 {
+                let f = 1.0 - sel_k;
+                self.rect_border(rr, alpha(CYAN, (0.04 + 0.07 * hov) * f), alpha(CYAN, (0.22 + 0.3 * hov) * f), 1.0, 5.0);
             }
             let th = 13.5 * FontKind::Body.line_h();
-            let col = if selected {
-                mix(CYAN_SOFT, WHITE, 0.35)
-            } else {
-                mix(TEXT_DIM, TEXT, hov)
-            };
-            self.text_center(sr.cx(), sr.cy() - th * 0.5, FontKind::BodyBold, 13.5, col, label);
-            if hovered && self.input.clicked && !selected {
+            let col = mix(mix(TEXT_DIM, TEXT, hov), mix(CYAN_SOFT, WHITE, 0.35), sel_k);
+            self.text_center(rr.cx(), rr.cy() - th * 0.5, FontKind::BodyBold, 13.5, col, label);
+            if fx > 0.001 {
+                let p = 1.0 - fx;
+                self.push_clip(rr.inset(0.5, 0.5));
+                self.ring(rr.cx(), rr.cy(), 4.0 + rr.w.max(rr.h) * 0.45 * p, 1.5, alpha(CYAN, 0.5 * fx));
+                self.pop_clip();
+            }
+            if clicked {
                 *value = *v;
                 changed = true;
             }
@@ -729,41 +912,93 @@ impl<'a> Ui<'a> {
         let hov = self.anim(&key, if hovered { 1.0 } else { 0.0 });
         let mut changed = false;
 
-        // ---- click handling ----
-        if hovered && self.input.clicked {
-            let mut caret = 0usize;
-            {
-                // Approximate caret position from the click x.
-                let tx = r.x + 10.0;
-                let click_x = self.input.mouse.0;
-                let st_prev = self.edits.get(id).cloned().unwrap_or_default();
-                let display: Vec<char> = if opts.password {
-                    value.chars().map(|_| '•').collect()
-                } else {
-                    value.chars().collect()
-                };
-                let mut acc = 0.0f32;
-                let base = tx - if focused { st_prev.scroll } else { 0.0 };
-                caret = 0;
-                for (i, ch) in display.iter().enumerate() {
-                    let cw = self.measure(FontKind::Body, 14.5, &ch.to_string());
-                    if click_x >= base + acc + cw * 0.5 {
-                        caret = i + 1;
-                    }
-                    acc += cw;
-                }
-                let _ = st_prev;
+        // ---- click and drag handling ----
+        let size = 14.5;
+        let kind = if opts.mono { FontKind::Mono } else { FontKind::Body };
+        let pad_x = 10.0;
+        let tx = r.x + pad_x;
+        let avail = (r.w - pad_x * 2.0).max(1.0);
+        let display_chars: Vec<char> = if opts.password {
+            value.chars().map(|_| '•').collect()
+        } else {
+            value.chars().collect()
+        };
+        let char_len = display_chars.len();
+        // Cumulative glyph widths, shared by hit testing and scrolling.
+        let mut prefix = Vec::with_capacity(char_len + 1);
+        prefix.push(0.0f32);
+        for ch in &display_chars {
+            let cw = self.measure(kind, size, &ch.to_string());
+            prefix.push(prefix.last().copied().unwrap_or(0.0) + cw);
+        }
+        let total_w = prefix[char_len];
+        let max_scroll = (total_w - avail).max(0.0);
+
+        {
+            let st = self.edits.entry(id.to_string()).or_default();
+            if st.dragging && !focused {
+                st.dragging = false;
             }
-            if !focused {
-                *self.focus = Some(id.to_string());
+            // Extend a selection while the button stays down. Pointer positions
+            // outside the text viewport clamp to the edge and auto-scroll.
+            if focused && st.dragging {
+                st.scroll = st.scroll.clamp(0.0, max_scroll);
+                let px = self.input.mouse.0;
+                let left = tx;
+                let right = tx + avail;
+                let step = (520.0 * self.dt).max(2.0);
+                if px < left {
+                    st.scroll = (st.scroll - step).max(0.0);
+                } else if px > right {
+                    st.scroll = (st.scroll + step).min(max_scroll);
+                }
+                let clamped_x = px.clamp(left, right);
+                st.caret = hit_x(&prefix, tx - st.scroll, clamped_x).min(char_len);
+                if st.sel.is_none() || st.sel == Some(st.caret) {
+                    st.sel = st.sel.or(Some(st.caret));
+                }
+                if !self.input.mouse_down {
+                    st.dragging = false;
+                }
+            }
+
+            if hovered && self.input.clicked && self.input_enabled {
+                let click_count = self.input.click_count.clamp(1, 3) as usize;
+                let old_caret = st.caret.min(char_len);
+                let base_scroll = if focused { st.scroll.clamp(0.0, max_scroll) } else { 0.0 };
+                let mut caret = hit_x(&prefix, tx - base_scroll, self.input.press_pos.0).min(char_len);
+                let mut anchor = caret;
+                let mut dragging = false;
+                match click_count {
+                    1 => {
+                        if self.input.shift && focused {
+                            anchor = old_caret;
+                        }
+                        dragging = true;
+                    }
+                    2 if !opts.password => {
+                        let (a, b) = word_bounds(&display_chars, caret);
+                        anchor = a;
+                        caret = b;
+                    }
+                    // Triple click — and any multi-click on a masked password —
+                    // selects the whole value.
+                    _ => {
+                        anchor = 0;
+                        caret = char_len;
+                    }
+                }
+                if !focused {
+                    *self.focus = Some(id.to_string());
+                    self.focus_clicked = true;
+                }
+                st.caret = caret;
+                st.sel = Some(anchor);
+                st.dragging = dragging;
+                st.blink = 0.0;
+                st.scroll = base_scroll;
                 self.focus_clicked = true;
             }
-            let st = self.edits.entry(id.to_string()).or_default();
-            st.caret = caret.min(value.chars().count());
-            st.sel = None;
-            st.blink = 0.0;
-            st.scroll = st.scroll.max(0.0);
-            self.focus_clicked = true;
         }
 
         // ---- keyboard handling ----
@@ -908,10 +1143,6 @@ impl<'a> Ui<'a> {
         }
         self.rect_border(r, fill, border, 1.0, 5.0);
 
-        let tx = r.x + 10.0;
-        let avail = r.w - 20.0;
-        let size = 14.5;
-        let kind = if opts.mono { FontKind::Mono } else { FontKind::Body };
         let display: String = if opts.password {
             value.chars().map(|_| '•').collect()
         } else {
@@ -924,12 +1155,15 @@ impl<'a> Ui<'a> {
         };
         let preedit = if focused { self.input.preedit.clone() } else { None };
 
-        // Widths
-        let prefix = |n: usize, ui: &mut Self| -> f32 {
-            let s: String = chars[..n.min(chars.len())].iter().collect();
-            ui.measure(kind, size, &s)
-        };
-        let caret_px = prefix(caret, self);
+        // Glyph widths after any keyboard edit this frame.
+        let mut widths = Vec::with_capacity(chars.len() + 1);
+        widths.push(0.0f32);
+        for ch in &chars {
+            let cw = self.measure(kind, size, &ch.to_string());
+            widths.push(widths.last().copied().unwrap_or(0.0) + cw);
+        }
+        let caret_px = widths[caret];
+        let draw_max_scroll = (widths[chars.len()] - avail).max(0.0);
         let mut scroll = if focused { scroll_old } else { 0.0 };
         if focused {
             // Keep the caret visible.
@@ -939,7 +1173,7 @@ impl<'a> Ui<'a> {
             if caret_px < scroll {
                 scroll = (caret_px - 2.0).max(0.0);
             }
-            scroll = scroll.max(0.0);
+            scroll = scroll.clamp(0.0, draw_max_scroll);
         }
         self.edits.entry(id.to_string()).or_default().scroll = scroll;
 
@@ -953,8 +1187,8 @@ impl<'a> Ui<'a> {
             if let Some(anchor) = sel {
                 if anchor != caret {
                     let (a, b) = if anchor < caret { (anchor, caret) } else { (caret, anchor) };
-                    let xa = tx - scroll + prefix(a, self);
-                    let xb = tx - scroll + prefix(b, self);
+                    let xa = tx - scroll + widths[a];
+                    let xb = tx - scroll + widths[b];
                     self.rect(Rect::new(xa, r.y + 6.0, (xb - xa).max(1.0), r.h - 12.0), alpha(CYAN, 0.22), 2.0);
                 }
             }
@@ -986,6 +1220,37 @@ impl<'a> Ui<'a> {
         changed
     }
 
+    /// Map a (clamped) pointer position inside a multi-line text viewport to a
+    /// visual line and character insertion index.
+    #[allow(clippy::too_many_arguments)]
+    fn text_area_hit(
+        &mut self,
+        chars: &[char],
+        lines: &[(usize, usize)],
+        kind: FontKind,
+        size: f32,
+        line_h: f32,
+        tx: f32,
+        top_y: f32,
+        scroll_y: f32,
+        px: f32,
+        py: f32,
+    ) -> (usize, usize) {
+        let rel_y = (py - (top_y - scroll_y)).max(0.0);
+        let li = ((rel_y / line_h).floor() as usize).min(lines.len() - 1);
+        let (a, b) = lines[li];
+        let mut col = 0usize;
+        let mut acc = 0.0f32;
+        for i in a..b {
+            let cw = self.measure(kind, size, &chars[i].to_string());
+            if px >= tx + acc + cw * 0.5 {
+                col = i - a + 1;
+            }
+            acc += cw;
+        }
+        (li, (a + col).min(b))
+    }
+
     /// Multi-line text editor (Enter inserts a newline, Up/Down move between
     /// lines, the view scrolls vertically to follow the caret). Returns true when
     /// the value changed.
@@ -1015,33 +1280,89 @@ impl<'a> Ui<'a> {
             (chars, lines)
         };
 
-        // ---- click handling ----
-        if hovered && self.input.clicked {
+        // ---- click and drag handling ----
+        {
             let (chars, lines) = build_lines(value);
             let tx = r.x + pad_x;
-            let prev_scroll = if focused { self.edits.get(id).map(|s| s.scroll_y).unwrap_or(0.0) } else { 0.0 };
-            let ty = r.y + pad_y - prev_scroll;
-            let rel_y = self.input.mouse.1 - ty;
-            let li = ((rel_y / line_h).floor().max(0.0) as usize).min(lines.len() - 1);
-            let (a, b) = lines[li];
-            let mut col = 0usize;
-            let mut acc = 0.0f32;
-            for i in a..b {
-                let cw = self.measure(kind, size, &chars[i].to_string());
-                if self.input.mouse.0 >= tx + acc + cw * 0.5 {
-                    col = i - a + 1;
-                }
-                acc += cw;
-            }
-            let caret = (a + col).min(b);
-            if !focused {
-                *self.focus = Some(id.to_string());
-            }
+            let top_y = r.y + pad_y;
+            let max_scroll = ((lines.len() as f32 * line_h) - view_h).max(0.0);
+            let st_snap = self.edits.get(id).cloned().unwrap_or_default();
             let st = self.edits.entry(id.to_string()).or_default();
-            st.caret = caret;
-            st.sel = None;
-            st.blink = 0.0;
-            self.focus_clicked = true;
+            let was_dragging = st.dragging && focused;
+            if st.dragging && !focused {
+                st.dragging = false;
+            }
+            let mut drag_scroll = st.scroll_y.clamp(0.0, max_scroll);
+            let mut drag_sel = st.sel;
+
+            // Extend the selection across lines while the button is held. The
+            // view scrolls when the pointer leaves the visible text band.
+            if was_dragging {
+                let (px, py) = self.input.mouse;
+                let step = (420.0 * self.dt).max(2.0);
+                if py < top_y {
+                    drag_scroll = (drag_scroll - step).max(0.0);
+                } else if py > top_y + view_h {
+                    drag_scroll = (drag_scroll + step).min(max_scroll);
+                }
+                let clamped_y = py.clamp(top_y, top_y + view_h - 0.5);
+                let (_li, caret) = self.text_area_hit(
+                    &chars, &lines, kind, size, line_h, tx, top_y, drag_scroll, px, clamped_y,
+                );
+                let caret = caret.min(chars.len());
+                if drag_sel.is_none() {
+                    drag_sel = Some(caret);
+                }
+                let st = self.edits.entry(id.to_string()).or_default();
+                st.caret = caret;
+                st.sel = drag_sel;
+                st.scroll_y = drag_scroll;
+                if !self.input.mouse_down {
+                    st.dragging = false;
+                }
+            }
+
+            if hovered && self.input.clicked && self.input_enabled {
+                let click_count = self.input.click_count.clamp(1, 3) as usize;
+                let old_caret = st_snap.caret.min(chars.len());
+                let base_scroll = if focused { st_snap.scroll_y.clamp(0.0, max_scroll) } else { 0.0 };
+                let (px, py) = self.input.press_pos;
+                let (li, mut caret) = self.text_area_hit(
+                    &chars, &lines, kind, size, line_h, tx, top_y, base_scroll, px, py,
+                );
+                let (line_a, line_b) = lines[li];
+                let mut anchor = caret;
+                let mut dragging = false;
+                match click_count {
+                    1 => {
+                        if self.input.shift && focused {
+                            anchor = old_caret;
+                        }
+                        dragging = true;
+                    }
+                    2 => {
+                        let local = caret.clamp(line_a, line_b) - line_a;
+                        let (wa, wb) = word_bounds(&chars[line_a..line_b], local);
+                        anchor = line_a + wa;
+                        caret = line_a + wb;
+                    }
+                    // Triple click selects the paragraph under the pointer.
+                    _ => {
+                        anchor = line_a;
+                        caret = line_b;
+                    }
+                }
+                if !focused {
+                    *self.focus = Some(id.to_string());
+                }
+                let st = self.edits.entry(id.to_string()).or_default();
+                st.caret = caret.min(chars.len());
+                st.sel = Some(anchor.min(chars.len()));
+                st.dragging = dragging;
+                st.scroll_y = base_scroll;
+                st.blink = 0.0;
+                self.focus_clicked = true;
+            }
         }
 
         // ---- keyboard handling ----
@@ -1450,5 +1771,38 @@ impl<'a> Ui<'a> {
             let tw = self.measure(FontKind::BodyBold, size, title);
             self.text(x + 11.0 + tw + 10.0, y + 2.0, FontKind::Head, 11.5, alpha(accent, 0.9), tag);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds(s: &str, pos: usize) -> (usize, usize) {
+        let chars: Vec<char> = s.chars().collect();
+        word_bounds(&chars, pos)
+    }
+
+    #[test]
+    fn word_bounds_selects_identifier() {
+        assert_eq!(bounds("--name my_app.exe", 8), (7, 13));
+        assert_eq!(bounds("--name my_app.exe", 13), (13, 14));
+    }
+
+    #[test]
+    fn word_bounds_handles_edges_and_unicode() {
+        assert_eq!(bounds("", 0), (0, 0));
+        assert_eq!(bounds("abc", 0), (0, 3));
+        assert_eq!(bounds("abc", 3), (0, 3));
+        assert_eq!(bounds("服务名称 abc", 2), (0, 4));
+    }
+
+    #[test]
+    fn hit_x_uses_glyph_midpoints() {
+        let prefix = [0.0, 10.0, 20.0];
+        assert_eq!(hit_x(&prefix, 100.0, 90.0), 0);
+        assert_eq!(hit_x(&prefix, 100.0, 106.0), 1);
+        assert_eq!(hit_x(&prefix, 100.0, 116.0), 2);
+        assert_eq!(hit_x(&prefix, 100.0, 400.0), 2);
     }
 }

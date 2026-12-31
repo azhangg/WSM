@@ -8,8 +8,9 @@ struct Globals {
     bloom: f32,
     glitch: f32,
     dim: f32,
+    _pad0: f32,
     mouse: vec2<f32>,
-    pad: vec2<f32>,
+    fx: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var samp: sampler;

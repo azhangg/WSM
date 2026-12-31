@@ -7,6 +7,7 @@ use wsm_core::model::*;
 use wsm_core::registry;
 
 use crate::backend::{BackendAction, DetailMsg};
+use crate::fx;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
@@ -561,11 +562,25 @@ pub struct View {
     pub cmds: Vec<UiCmd>,
     // visual state
     pub glitch: f32,
+    /// Width (logical px) of the title-bar brand block covered by the pixel-glitch pulse.
+    pub title_fx_w: f32,
     pub dim: f32,
     pub dim_target: f32,
     pub last_burst: (f32, f32, f32, f32), // x, y, w, h of the last clicked control
     pub prev_visible_count: usize,
     pub scroll_selected_pulse: f32,
+    /// Random ambient FX scheduler (non-CRT effects only).
+    pub ambient: fx::AmbientState,
+    /// Key of the currently displayed big title, used to fire a one-shot CRT
+    /// pulse only when the title actually changes.
+    pub title_key: String,
+    pub crt_title: fx::CrtPulse,
+    pub crt_title_rect: [f32; 4],
+    pub crt_sys: fx::CrtPulse,
+    /// Transient additive bloom boost (decays back to zero).
+    pub bloom_pulse: f32,
+    /// Tracks modal open/close transitions to fire a one-shot CRT pulse.
+    pub modal_was_open: bool,
 }
 
 impl View {
@@ -609,12 +624,37 @@ impl View {
             toasts: Vec::new(),
             cmds: Vec::new(),
             glitch: 0.0,
+            title_fx_w: 420.0,
             dim: 0.0,
             dim_target: 0.0,
             last_burst: (0.0, 0.0, 0.0, 0.0),
             prev_visible_count: 0,
             scroll_selected_pulse: 0.0,
+            ambient: fx::AmbientState::new(fx::seed_from_time()),
+            title_key: String::new(),
+            crt_title: fx::CrtPulse::default(),
+            crt_title_rect: [0.0; 4],
+            crt_sys: fx::CrtPulse::default(),
+            bloom_pulse: 0.0,
+            modal_was_open: false,
         }
+    }
+
+    /// One-shot CRT pulse over the big title region (only when the title changes).
+    pub fn note_title(&mut self, key: &str, rect: (f32, f32, f32, f32), seed: f32) {
+        let r = [rect.0, rect.1, rect.2, rect.3];
+        if self.title_key != key {
+            self.title_key = key.to_string();
+            self.crt_title_rect = r;
+            self.crt_title.trigger(0.44, 0.9, seed);
+        } else if self.crt_title.active() {
+            self.crt_title_rect = r;
+        }
+    }
+
+    /// One-shot full-window CRT sweep for system events (rapid events merge).
+    pub fn trigger_system_crt(&mut self, intensity: f32, seed: f32) {
+        self.crt_sys.trigger(0.32, intensity.clamp(0.25, 1.0), seed);
     }
 
     pub fn recompute_visible(&mut self) {
@@ -775,6 +815,12 @@ impl View {
         self.toasts.retain(|t| t.ttl > 0.0);
         self.tab_anim += (self.tab as f32 - self.tab_anim) * (1.0 - (-dt * 16.0).exp());
         self.scroll_selected_pulse = (self.scroll_selected_pulse - dt * 2.0).max(0.0);
+        self.crt_title.tick(dt);
+        self.crt_sys.tick(dt);
+        self.bloom_pulse *= (-dt * 2.6).exp();
+        if self.bloom_pulse < 0.001 {
+            self.bloom_pulse = 0.0;
+        }
     }
 }
 

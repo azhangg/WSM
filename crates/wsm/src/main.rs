@@ -6,6 +6,7 @@
 mod app;
 mod backend;
 mod fonts;
+mod fx;
 mod gfx;
 mod platform;
 mod screens;

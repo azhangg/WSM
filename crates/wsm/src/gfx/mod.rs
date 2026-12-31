@@ -102,9 +102,19 @@ struct Globals {
     bloom: f32,
     glitch: f32,
     dim: f32,
+    _pad0: f32,
     mouse: [f32; 2],
-    pad: [f32; 2],
-    _tail: f32,
+    /// Localized title-bar pixel-glitch: x = intensity 0..1, y = region width
+    /// in logical px, z = region height in logical px, w = reserved.
+    fx: [f32; 4],
+    /// Ambient local glitch rect [x, y, w, h] in logical pixels.
+    fx2: [f32; 4],
+    /// Ambient local glitch params [intensity, progress, seed, 0].
+    fx3: [f32; 4],
+    /// One-shot CRT params [envelope, progress, mode (0 title / 1 full), seed].
+    crt: [f32; 4],
+    /// CRT region rect [x, y, w, h] in logical pixels.
+    crt_rect: [f32; 4],
 }
 
 #[repr(C)]
@@ -157,6 +167,14 @@ pub struct FrameInfo<'a> {
     pub mouse: [f32; 2],
     pub mouse_active: bool,
     pub glitch: f32,
+    /// Localized title-bar pixel-glitch: [intensity, region_w, region_h, reserved].
+    pub fx: [f32; 4],
+    /// Ambient local glitch rect [x, y, w, h] (logical px) and params.
+    pub fx2: [f32; 4],
+    pub fx3: [f32; 4],
+    /// One-shot CRT params + region rect.
+    pub crt: [f32; 4],
+    pub crt_rect: [f32; 4],
     pub bloom: f32,
     pub dim: f32,
     pub bursts: &'a [BurstRequest],
@@ -1051,9 +1069,13 @@ impl Gfx {
             bloom: frame.bloom,
             glitch: frame.glitch,
             dim: frame.dim,
+            _pad0: 0.0,
+            fx: frame.fx,
+            fx2: frame.fx2,
+            fx3: frame.fx3,
+            crt: frame.crt,
+            crt_rect: frame.crt_rect,
             mouse: frame.mouse,
-            pad: [0.0, 0.0],
-            _tail: 0.0,
         };
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&self.globals));
